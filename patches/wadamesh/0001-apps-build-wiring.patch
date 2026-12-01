@@ -1,8 +1,8 @@
 diff --git a/platformio.ini b/platformio.ini
-index 387e3b07..7db1b8d8 100644
+index 8ca580c9..dbe6bf82 100644
 --- a/platformio.ini
 +++ b/platformio.ini
-@@ -544,7 +544,13 @@ platform = platformio/espressif32@6.11.0
+@@ -548,7 +548,13 @@ platform = platformio/espressif32@6.11.0
  framework = arduino
  board = t-deck
  monitor_speed = 115200
@@ -17,7 +17,7 @@ index 387e3b07..7db1b8d8 100644
  extra_scripts = pre:scripts/build/pre_gen_baked.py, pre:scripts/inject_wifi_env.py, pre:scripts/build/fatfs_exfat.py, pre:scripts/build/patch_lvgl_anim_uaf.py, pre:scripts/build/patch_lvgl_scroll_uaf.py, pre:scripts/build/patch_lvgl_async_del.py, pre:scripts/build/patch_lvgl_arabic.py, pre:scripts/build/patch_meshcore_txt_timestamp.py, pre:scripts/build/perf_lvgl.py, merge-bin.py
  custom_lvgl_o2 = core, draw, font, misc   ; LVGL's per-frame code at -O2 (scripts/build/perf_lvgl.py); widgets and extra stay -Os
  ; custom_lvgl_iram = lv_draw_sw_blend.c, lv_draw_label.c   ; off on the T-Deck: its ~6 KB of internal RAM is worth more than ~8% of a frame (on-device updates and TLS ran out)
-@@ -686,6 +692,78 @@ build_flags =
+@@ -694,6 +700,73 @@ build_flags =
    -D CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
    -D CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
  
@@ -45,12 +45,7 @@ index 387e3b07..7db1b8d8 100644
 +  -I ../../third_party/lvgl_pinyin_ime/src/third_party/libgooglepinyin/include
 +  -I ../../third_party/lvgl_pinyin_ime/src/third_party/libgooglepinyin/port
 +  -D PINYINIME_RUNTIME_ONLY=1
-+  ; Upstream's dictionary tables are ~1.3 MB. Its supported P1 port keeps them
-+  ; in PSRAM instead of exhausting internal RAM; C++ new/delete call these too.
-+  -Wl,--wrap=malloc
-+  -Wl,--wrap=free
-+  -Wl,--wrap=calloc
-+  -Wl,--wrap=realloc
++  ; Use the ESP32 allocator. Its PSRAM threshold covers large dictionary tables.
 +
 +  ; --- esp32-ai: SD-backed TinyStories runtime (llm.h) + asset manager ---
 +  -D WADAMESH_ESP32AI=1
@@ -96,7 +91,7 @@ index 387e3b07..7db1b8d8 100644
  build_src_filter =
    +<*.cpp>
    +<*.c>
-@@ -696,6 +774,54 @@ build_src_filter =
+@@ -704,6 +777,54 @@ build_src_filter =
    +<ui-touch/*.cpp>
    +<ui-touch/*.c>
    +<../variants/lilygo_tdeck/*.cpp>
@@ -152,10 +147,10 @@ index 387e3b07..7db1b8d8 100644
  lib_deps =
    https://github.com/ALLFATHER-BV/meshcomod.git#core-v1.18.0
 diff --git a/src/ui-touch/device_caps.h b/src/ui-touch/device_caps.h
-index 7cf5b315..ac34d2ae 100644
+index 779a0836..f532874f 100644
 --- a/src/ui-touch/device_caps.h
 +++ b/src/ui-touch/device_caps.h
-@@ -184,7 +184,13 @@
+@@ -185,7 +185,13 @@
    #define CAP_SD           1
    #define CAP_FILESYSTEM   1
    #define CAP_GPS          1   // CC1167Q on UART

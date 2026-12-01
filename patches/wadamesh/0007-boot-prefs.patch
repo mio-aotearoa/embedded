@@ -1,0 +1,21 @@
+diff --git a/src/helpers/esp32/SdNvsPrefs.cpp b/src/helpers/esp32/SdNvsPrefs.cpp
+index aecb40dc..40e6a22a 100644
+--- a/src/helpers/esp32/SdNvsPrefs.cpp
++++ b/src/helpers/esp32/SdNvsPrefs.cpp
+@@ -216,5 +216,5 @@ static bool parsePayload(const uint8_t* data, size_t len, std::vector<SdNvsPrefs
+ static bool readLegacyFile(fs::FS* fs, const char* path, std::vector<SdNvsPrefs::Kv>& out) {
+-  if (!fs || !fs->exists(path)) return false;
++  if (!fs) return false;
+   File f = fs->open(path, FILE_READ);
+-  if (!f) return false;
++  if (!f || f.isDirectory()) return false;
+   const size_t size = f.size();
+@@ -230,8 +230,2 @@ static bool readSnapshot(fs::FS* fs, const char* path, std::vector<SdNvsPrefs::K
+   if (!fs) return false;
+-  bool exists = false;
+-  {
+-    PrefsIoPhase io(trace_io, "verify-stat", path, slot);
+-    exists = fs->exists(path);
+-  }
+-  if (!exists) return false;
+   File f;

@@ -43,6 +43,8 @@ Do not land pure formatting-only diffs in patches.
   (default on). Runtime hold gates `wifiConfigWantsWifi()`; USB clears it, and
   `test/test_touch_prefs_schema.cpp` covers the new trailing field.
 
+* **0007-boot-prefs** opens preference snapshots directly, avoiding a second file open and close during startup.
+
 ## Game engines
 
 * **esp32s3-arcade-3d** `0001` — rename `config`/`utils` to `arcade_*`, manual
