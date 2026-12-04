@@ -1,11 +1,11 @@
 diff --git a/config.h b/arcade_config.h
-similarity index 96%
+similarity index 98%
 rename from config.h
 rename to arcade_config.h
-index 3b98cb1..0a82e21 100644
+index 3649b75..5a55609 100644
 --- a/config.h
 +++ b/arcade_config.h
-@@ -4,8 +4,8 @@
+@@ -8,8 +8,8 @@
    ═══════════════════════════════════════════════════════════════
  */
  
@@ -15,19 +15,10 @@ index 3b98cb1..0a82e21 100644
 +#define ARCADE_CONFIG_H
  
  // ═══════════════════════════════════════════════════════════════
- //  HARDWARE PINS (Screen pins go in User_Setup.h)
-@@ -45,7 +45,7 @@
+ //  SCREEN
+@@ -74,4 +74,4 @@
  // ═══════════════════════════════════════════════════════════════
- #define SPEED_MULTIPLIER   65.0f   // maxSpeed = SEG_LEN * SPEED_MULTIPLIER (~246 km/h)
- #define ACCEL_TARGET       0.9f    // targetAccel = maxSpeed * ACCEL_TARGET
--#define ACCEL_RAMP         180.0f  // How fast acceleration ramps up (u/s²)
-+#define ACCEL_RAMP         2500.0f // How fast auto-throttle ramps (u/s²); was 180 and felt stalled on hills
- #define ACCEL_NEAR_MAX     0.90f   // Speed threshold to reduce acceleration
- #define ACCEL_DAMPING      0.97f   // Multiplier when approaching maxSpeed
- #define FRICTION           0.996f  // Friction per frame (braking ~3.3s from max)
-@@ -73,4 +73,4 @@
- // ═══════════════════════════════════════════════════════════════
- #define MAX_CARS 6
+ #define PLAYER_PAINT 0
  
 -#endif // CONFIG_H
 +#endif // ARCADE_CONFIG_H
@@ -35,7 +26,7 @@ diff --git a/utils.cpp b/arcade_utils.cpp
 similarity index 97%
 rename from utils.cpp
 rename to arcade_utils.cpp
-index 3b73aa3..e92da6c 100644
+index 04ea275..845f89f 100644
 --- a/utils.cpp
 +++ b/arcade_utils.cpp
 @@ -4,8 +4,8 @@
@@ -46,14 +37,14 @@ index 3b73aa3..e92da6c 100644
 -#include "config.h"
 +#include "arcade_utils.h"
 +#include "arcade_config.h"
+ #include "track.h"
  #include <math.h>
  
- // ═══════════════════════════════════════════════════════════════
 diff --git a/utils.h b/arcade_utils.h
-similarity index 95%
+similarity index 98%
 rename from utils.h
 rename to arcade_utils.h
-index 82f2462..efec664 100644
+index b795b44..04df273 100644
 --- a/utils.h
 +++ b/arcade_utils.h
 @@ -4,8 +4,8 @@
@@ -65,253 +56,367 @@ index 82f2462..efec664 100644
 +#ifndef ARCADE_UTILS_H
 +#define ARCADE_UTILS_H
  
- #include <Arduino.h>
+ #include <stdint.h>
  
-@@ -40,4 +40,4 @@ float expFog(float d, float density);
- // Check overlap between two objects
- bool overlapChk(float x1, float w1, float x2, float w2);
+@@ -88,4 +88,4 @@ struct Rng {
+   int   sign() { return (next() & 0x100) ? 1 : -1; }
+ };
  
 -#endif // UTILS_H
 +#endif // ARCADE_UTILS_H
-diff --git a/car_game.ino b/car_game.ino
-index 22b829f..4a9d6a3 100644
---- a/car_game.ino
-+++ b/car_game.ino
-@@ -16,10 +16,10 @@
- #include <SPI.h>
- #include <TFT_eSPI.h>
- 
--#include "config.h"
-+#include "arcade_config.h"
- #include "structs.h"
+diff --git a/circuits.cpp b/circuits.cpp
+index 5ec6e4a..18181a3 100644
+--- a/circuits.cpp
++++ b/circuits.cpp
+@@ -31,7 +31,7 @@
  #include "colors.h"
+ #include "rendering.h"
+ #include "render_scenery.h"
 -#include "utils.h"
 +#include "arcade_utils.h"
- #include "track.h"
- #include "rendering.h"
- #include "physics.h"
-diff --git a/emulator/Arduino.cpp b/emulator/Arduino.cpp
-index 0797304..6142a78 100644
---- a/emulator/Arduino.cpp
-+++ b/emulator/Arduino.cpp
+ #include "platform.h"
+ #include <math.h>
+ #include <string.h>
+diff --git a/colors.cpp b/colors.cpp
+index 49f4544..58f0cef 100644
+--- a/colors.cpp
++++ b/colors.cpp
+@@ -5,11 +5,11 @@
+ */
+ 
+ #include "colors.h"
+-#include "config.h"
++#include "arcade_config.h"
+ #include <math.h>
+ 
+ ColorSet pal;
+-int   timeOfDay  = 0;
++int   arcadeTimeOfDay = 0;
+ float dayCycle   = 0.0f;
+ int   colorTheme = 0;
+ 
+@@ -274,7 +274,7 @@ void setDayCycle(float cycle) {
+   const ThemeSky& SA = THEME_SKY[th][pa];
+   const ThemeSky& SB = THEME_SKY[th][pb];
+   const ThemeGround& G = THEME_GROUND[th];
+-  timeOfDay = (t < 0.5f) ? pa : pb;
++  arcadeTimeOfDay = (t < 0.5f) ? pa : pb;
+ 
+ #define MIX(f) RGB8 f = lerpRGB(A.f, B.f, t)
+ #define TMIX(f, src) RGB8 f = lerpRGB(SA.src, SB.src, t)
+diff --git a/colors.h b/colors.h
+index 7cbbff9..0b98df7 100644
+--- a/colors.h
++++ b/colors.h
+@@ -108,7 +108,7 @@ struct ColorSet {
+ };
+ 
+ extern ColorSet pal;
+-extern int   timeOfDay;     // 0=day 1=sunset 2=night 3=dawn (dominant phase)
++extern int   arcadeTimeOfDay; // 0=day 1=sunset 2=night 3=dawn (dominant phase)
+ extern float dayCycle;      // continuous cycle position in [0, 4)
+ extern int   colorTheme;    // theme set by setTheme (Theme in circuits.h)
+ 
+diff --git a/display_esp32.cpp b/display_esp32.cpp
+index 6747189..2ffe31b 100644
+--- a/display_esp32.cpp
++++ b/display_esp32.cpp
+@@ -30,7 +30,7 @@
+ #include <string.h>
+ #include "display.h"
+ #include "board.h"
+-#include "config.h"
++#include "arcade_config.h"
+ #include "platform.h"
+ 
+ #include "driver/gpio.h"
+diff --git a/emulator/host_io.h b/emulator/host_io.h
+index db103ac..33a4fc4 100644
+--- a/emulator/host_io.h
++++ b/emulator/host_io.h
 @@ -1,7 +1,7 @@
- #include <chrono>
- #include <thread>
- #include "raylib.h"
+ // Shared state between the game's display/input hooks and the PC frontends.
+ #pragma once
+ #include <stdint.h>
 -#include "../config.h"
 +#include "../arcade_config.h"
- #include "SPI.h"
- #include "Arduino.h"
+ #include "../input.h"
  
+ extern uint16_t   g_hostFrame[SCR_W * SCR_H];   // last presented frame (RGB565)
+diff --git a/game.cpp b/game.cpp
+index ff4c02c..a0e6b84 100644
+--- a/game.cpp
++++ b/game.cpp
+@@ -29,14 +29,14 @@
+ 
+ #include <Arduino.h>
+ #include "game.h"
+-#include "config.h"
++#include "arcade_config.h"
+ #include "board.h"
+ #include "platform.h"
+ #include "gfx.h"
+ #include "display.h"
+ #include "input.h"
+ #include "colors.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include "track.h"
+ #include "circuits.h"
+ #include "rendering.h"
+diff --git a/gfx.h b/gfx.h
+index ac8a834..ce695f3 100644
+--- a/gfx.h
++++ b/gfx.h
+@@ -15,7 +15,7 @@
+ #define GFX_H
+ 
+ #include <stdint.h>
+-#include "config.h"
++#include "arcade_config.h"
+ #include "platform.h"
+ 
+ extern uint16_t* gfx_fb;            // SCR_W * SCR_H pixels
+diff --git a/input_esp32.cpp b/input_esp32.cpp
+index 63a8617..af13ab0 100644
+--- a/input_esp32.cpp
++++ b/input_esp32.cpp
+@@ -25,7 +25,7 @@
+ #include <Arduino.h>
+ #include "input.h"
+ #include "board.h"
+-#include "config.h"
++#include "arcade_config.h"
+ #include "platform.h"
+ 
+ #if BOARD == BOARD_XIAO_HANDHELD
 diff --git a/physics.cpp b/physics.cpp
-index e315962..ca332b5 100644
+index c957461..d8968e0 100644
 --- a/physics.cpp
 +++ b/physics.cpp
-@@ -6,8 +6,8 @@
- 
- #include "physics.h"
- #include "track.h"
+@@ -18,8 +18,8 @@
+ #include "race.h"
+ #include "rivals.h"
+ #include "render_scenery.h"
 -#include "utils.h"
 -#include "config.h"
 +#include "arcade_utils.h"
 +#include "arcade_config.h"
- #include <Arduino.h>
+ #include <math.h>
  
  // ═══════════════════════════════════════════════════════════════
-@@ -37,6 +37,15 @@ float velocityX      = 0;     // Lateral velocity (for drift)
- float acceleration   = 0;     // Current acceleration
- float driftAngle     = 0;     // Drift angle
- 
-+static bool s_steerLeft = false;
-+static bool s_steerRight = false;
-+
-+void setManualSteer(bool left, bool right)
-+{
-+  s_steerLeft = left;
-+  s_steerRight = right;
-+}
-+
- // ═══════════════════════════════════════════════════════════════
- //  IMPLEMENTATION
- // ═══════════════════════════════════════════════════════════════
-@@ -63,9 +72,9 @@ void initPhysics() {
- }
- 
- void handleInput(float dt) {
--  // === DEMO MODE: Auto-pilot with progressive acceleration ===
--
--  // Progressive acceleration (not instantaneous)
-+  // Throttle is always automatic (classic OutRun). Lateral control is
-+  // player-only: the old demo autopilot made the car "drive itself" and
-+  // fought manual steer as soon as input was released.
-   float targetAccel = maxSpeed * ACCEL_TARGET;
-   float accelSpeed  = ACCEL_RAMP;
- 
-@@ -76,14 +85,12 @@ void handleInput(float dt) {
-     acceleration *= ACCEL_DAMPING;
-   }
- 
--  // Read current curve to anticipate the turn
--  int pSeg = findSegIdx(position + playerZdist);
--  float curCurve = segments[pSeg].curve;
--
--  // Counter-steer according to curve + return to center
--  float target = -curCurve * 0.12;
--  float steer = (target - playerX) * STEER_AUTO * dt;
--  playerX += steer;
-+  if (s_steerLeft || s_steerRight)
-+  {
-+    const float manual = 2.2f * dt;  // a bit snappier on the T-Deck
-+    if (s_steerLeft) playerX -= manual;
-+    if (s_steerRight) playerX += manual;
-+  }
- 
-   playerX = clampF(playerX, -0.8, 0.8);
- }
-@@ -99,17 +106,18 @@ void updatePhysics(float dt) {
-   float prevY = segments[prevSegIdx].y;
-   float slope = (currentY - prevY) / SEG_LEN;  // Terrain slope
- 
--  // Going up = slower, going down = faster
-+  // Going up = slower, going down = faster. Apply to speed directly —
-+  // never integrate into `acceleration` (the auto-throttle state), or a
-+  // sustained uphill drives it to −∞ and pins the car at standstill.
-   float gravityEffect = -slope * GRAVITY_FACTOR;
--  acceleration += gravityEffect * dt;
- 
-   // === ACCELERATION WITH FRICTION ===
-   // Air and ground friction
-   float friction = FRICTION;
-   speed *= friction;
- 
--  // Apply acceleration to speed
--  speed += acceleration * dt;
-+  // Throttle (acceleration) + slope, then clamp
-+  speed += (acceleration + gravityEffect) * dt;
- 
-   // Limit speed
-   if (speed > maxSpeed) speed = maxSpeed;
 diff --git a/physics.h b/physics.h
-index df6e534..7e2e24b 100644
+index 84d2a3d..7de252d 100644
 --- a/physics.h
 +++ b/physics.h
-@@ -39,7 +39,11 @@ extern float driftAngle;       // Drift angle
- // Initialize physics variables
- void initPhysics();
+@@ -19,7 +19,7 @@
+ // ═══════════════════════════════════════════════════════════════
+ #define SPEED_MULTIPLIER   65.0f   // maxSpeed = SEG_LEN * SPEED_MULTIPLIER (~246 km/h)
+ #define ACCEL_TARGET       0.9f    // targetAccel = maxSpeed * ACCEL_TARGET
+-#define ACCEL_RAMP         420.0f  // how fast acceleration ramps up (u/s^3)
++#define ACCEL_RAMP         2500.0f // responsive automatic throttle for the T-Deck (u/s^3)
+ #define ACCEL_NEAR_MAX     0.90f   // speed threshold to reduce acceleration
+ #define ACCEL_DAMPING      0.97f   // multiplier when approaching maxSpeed (per 60 Hz frame)
+ #define FRICTION           0.996f  // friction per 60 Hz frame (~3.3 s coast-down)
+diff --git a/race.cpp b/race.cpp
+index a5ca683..962abab 100644
+--- a/race.cpp
++++ b/race.cpp
+@@ -12,8 +12,8 @@
+ #include "track.h"
+ #include "physics.h"
+ #include "rivals.h"
+-#include "config.h"
+-#include "utils.h"
++#include "arcade_config.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ #include <string.h>
  
--// Handle player input (demo autopilot mode)
-+// Player lateral steer from the host (trackball / touch). Throttle stays auto;
-+// when both are false, lateral autopilot is off.
-+void setManualSteer(bool left, bool right);
-+
-+// Handle player input (manual lateral + auto throttle)
- void handleInput(float dt);
- 
- // Update game physics
 diff --git a/render_building.cpp b/render_building.cpp
-index 508c947..14e7d72 100644
+index e5e4f1e..d5853f0 100644
 --- a/render_building.cpp
 +++ b/render_building.cpp
-@@ -6,7 +6,7 @@
- 
- #include "render_traffic.h"
- #include "rendering.h"
--#include "config.h"
-+#include "arcade_config.h"
+@@ -26,7 +26,7 @@
+ #include "gfx.h"
  #include "colors.h"
+ #include "circuits.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ #include <string.h>
  
- void drawBuilding(RenderPt& p0, RenderPt& p1, int heightVal, uint16_t baseCol, int sIdx, bool isLeft, bool showFront) {
+diff --git a/render_cars.cpp b/render_cars.cpp
+index ae893eb..53a8ce6 100644
+--- a/render_cars.cpp
++++ b/render_cars.cpp
+@@ -36,7 +36,7 @@
+ #include "track.h"
+ #include "colors.h"
+ #include "gfx.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ 
+ // ═══════════════════════════════════════════════════════════════
 diff --git a/render_hud.cpp b/render_hud.cpp
-index 019b6d3..8fba9f7 100644
+index 49ba104..3ed51cf 100644
 --- a/render_hud.cpp
 +++ b/render_hud.cpp
-@@ -6,7 +6,7 @@
- 
- #include "render_hud.h"
- #include "rendering.h"
--#include "config.h"
-+#include "arcade_config.h"
- #include "colors.h"
- #include "physics.h"
+@@ -25,7 +25,7 @@
+ #include "track.h"
+ #include "ui.h"
+ #include "game.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ #include <stdio.h>
  
 diff --git a/render_player.cpp b/render_player.cpp
-index 027c9d9..e6d6f8a 100644
+index 6d5bd5e..b0be340 100644
 --- a/render_player.cpp
 +++ b/render_player.cpp
-@@ -7,11 +7,11 @@
- 
+@@ -41,10 +41,10 @@
  #include "render_player.h"
- #include "rendering.h"
+ #include "gfx.h"
+ #include "colors.h"
 -#include "config.h"
 +#include "arcade_config.h"
- #include "colors.h"
  #include "physics.h"
  #include "track.h"
 -#include "utils.h"
 +#include "arcade_utils.h"
  #include "car2_mesh.h"
  #include "car2_texture.h"
+ #include <math.h>
+diff --git a/render_player.h b/render_player.h
+index e3dbca6..a412d1d 100644
+--- a/render_player.h
++++ b/render_player.h
+@@ -8,7 +8,7 @@
+ #define RENDER_PLAYER_H
  
+ #include <stdint.h>
+-#include "config.h"
++#include "arcade_config.h"
+ 
+ struct CarRender {
+   float ax, ay;          // screen anchor: the car's ground centre
 diff --git a/render_road.cpp b/render_road.cpp
-index 2553043..8c9f7f6 100644
+index 7efc72a..96988d3 100644
 --- a/render_road.cpp
 +++ b/render_road.cpp
-@@ -7,9 +7,9 @@
- #include "render_road.h"
- #include "rendering.h"
- #include "render_traffic.h"
--#include "config.h"
-+#include "arcade_config.h"
- #include "colors.h"
+@@ -37,7 +37,7 @@
+ #include "race.h"
+ #include "game.h"
+ #include "ui.h"               // start-light state of the countdown (gantry)
 -#include "utils.h"
 +#include "arcade_utils.h"
- #include "track.h"
- #include "physics.h"
- #include "render_building.h"
-diff --git a/render_traffic.cpp b/render_traffic.cpp
-index 4a7eefc..1837034 100644
---- a/render_traffic.cpp
-+++ b/render_traffic.cpp
-@@ -6,7 +6,7 @@
+ #include <math.h>
+ #include <string.h>
  
- #include "render_traffic.h"
- #include "rendering.h"
--#include "config.h"
-+#include "arcade_config.h"
- #include "colors.h"
- 
- void drawTrafficCar(int cx, int cy, float scale, uint16_t col, int16_t clipY) {
-diff --git a/rendering.cpp b/rendering.cpp
-index 251df86..0d25dd1 100644
---- a/rendering.cpp
-+++ b/rendering.cpp
-@@ -6,9 +6,9 @@
- */
- 
- #include "rendering.h"
--#include "config.h"
-+#include "arcade_config.h"
- #include "colors.h"
--#include "utils.h"
-+#include "arcade_utils.h"
- 
- // Include submodules
- #include "render_player.h"
-diff --git a/rendering.h b/rendering.h
-index a3ba9b3..1926fb9 100644
---- a/rendering.h
-+++ b/rendering.h
+diff --git a/render_road.h b/render_road.h
+index 0b9c79f..0dd4b0f 100644
+--- a/render_road.h
++++ b/render_road.h
 @@ -9,7 +9,7 @@
- #define RENDERING_H
+ #define RENDER_ROAD_H
  
- #include <TFT_eSPI.h>
+ #include <stdint.h>
 -#include "config.h"
 +#include "arcade_config.h"
  #include "structs.h"
  
- // Include rendering submodules
+ // A projected road point: centre x, y, half-width (px), scale, camera z
+diff --git a/render_scenery.cpp b/render_scenery.cpp
+index a74a327..b463621 100644
+--- a/render_scenery.cpp
++++ b/render_scenery.cpp
+@@ -22,7 +22,7 @@
+ #include "rendering.h"
+ #include "gfx.h"
+ #include "colors.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ 
+ static inline uint16_t fogF(uint16_t c, float f) {
+diff --git a/render_traffic.cpp b/render_traffic.cpp
+index e43bda6..4ec125a 100644
+--- a/render_traffic.cpp
++++ b/render_traffic.cpp
+@@ -10,7 +10,7 @@
+ #include "render_player.h"
+ #include "gfx.h"
+ #include "colors.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ 
+ // Far LOD: shadow, body, glass band, roof, tail lights. Drawn about the
+diff --git a/rendering.cpp b/rendering.cpp
+index 35c9871..d64676d 100644
+--- a/rendering.cpp
++++ b/rendering.cpp
+@@ -22,7 +22,7 @@
+ #pragma GCC optimize("O2")
+ 
+ #include "rendering.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include "platform.h"
+ #include <math.h>
+ 
+diff --git a/rendering.h b/rendering.h
+index 80d5907..5610824 100644
+--- a/rendering.h
++++ b/rendering.h
+@@ -7,7 +7,7 @@
+ #ifndef RENDERING_H
+ #define RENDERING_H
+ 
+-#include "config.h"
++#include "arcade_config.h"
+ #include "gfx.h"
+ #include "colors.h"
+ 
+diff --git a/rivals.cpp b/rivals.cpp
+index f352677..d763c59 100644
+--- a/rivals.cpp
++++ b/rivals.cpp
+@@ -32,8 +32,8 @@
+ #include "track.h"
+ #include "circuits.h"
+ #include "platform.h"
+-#include "utils.h"
+-#include "config.h"
++#include "arcade_utils.h"
++#include "arcade_config.h"
+ #include <math.h>
+ #include <string.h>
+ #ifdef AI_DEBUG
+diff --git a/textures.cpp b/textures.cpp
+index 2f28bdd..3d8b980 100644
+--- a/textures.cpp
++++ b/textures.cpp
+@@ -11,13 +11,13 @@
+   ═══════════════════════════════════════════════════════════════
+ */
+ 
+-#pragma GCC optimize("O2")
++#pragma GCC optimize("O1")
+ 
+ #include "textures.h"
+ #include "colors.h"
+ #include "gfx.h"
+ #include "platform.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ #include <string.h>
+ 
 diff --git a/track.cpp b/track.cpp
-index c550688..2167858 100644
+index 28ebc7b..4376867 100644
 --- a/track.cpp
 +++ b/track.cpp
 @@ -5,7 +5,7 @@
@@ -320,23 +425,14 @@ index c550688..2167858 100644
  #include "track.h"
 -#include "utils.h"
 +#include "arcade_utils.h"
- #include "colors.h"
- #include <Arduino.h>
- 
-@@ -68,6 +68,8 @@ void buildTrack() {
-   // Random track: combines straights, curves, and hills/dips
-   int pendingReturnDir = 0;
-   float pendingReturnMag = 0.0f;
-+  // Flat run-up so auto-throttle can get the car moving before the first climb.
-+  addRoad(4, 8, 4, 0, 0);
-   // Reserve segments at the end for the closing leveling section
-   const int CLOSE_SEGS = 20;
-   while (segCount < TOTAL_SEGS - CLOSE_SEGS) {
+ #include "platform.h"
+ #include <math.h>
+ #include <string.h>
 diff --git a/track.h b/track.h
-index 4a998e1..1c2c011 100644
+index 04a7687..5fb5200 100644
 --- a/track.h
 +++ b/track.h
-@@ -8,7 +8,7 @@
+@@ -11,7 +11,7 @@
  #define TRACK_H
  
  #include "structs.h"
@@ -344,4 +440,21 @@ index 4a998e1..1c2c011 100644
 +#include "arcade_config.h"
  
  // ═══════════════════════════════════════════════════════════════
- //  GLOBAL TRACK VARIABLES
+ //  GLOBAL TRACK STATE
+diff --git a/ui.cpp b/ui.cpp
+index c2df08b..4c1a9ea 100644
+--- a/ui.cpp
++++ b/ui.cpp
+@@ -27,10 +27,10 @@
+ #include "save.h"
+ #include "race.h"
+ #include "game.h"
+-#include "config.h"
++#include "arcade_config.h"
+ #include "board.h"
+ #include "platform.h"
+-#include "utils.h"
++#include "arcade_utils.h"
+ #include <math.h>
+ #include <stdio.h>
+ #include <string.h>

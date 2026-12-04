@@ -12,6 +12,9 @@ void arcadeHostEnd(void);
 // Left/right steer held while true (trackball / keys / on-screen). Throttle
 // stays automatic; lateral control is player-only.
 void arcadeHostSetSteer(bool left, bool right);
+void arcadeHostNudge(int dx, int dy);
+void arcadeHostPress(void);
+void arcadeHostBack(void);
 
 // Advance one frame; returns false if the host was not begun.
 bool arcadeHostTick(void);

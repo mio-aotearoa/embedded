@@ -3,6 +3,7 @@
 
 #include "arcade_config.h"
 #include "arcade_host.h"
+#include "game.h"
 #include "cpu_boost.h"
 #include "game_canvas.h"
 #include "i18n.h"
@@ -25,9 +26,20 @@ void Arcade3dApp::applySteer(bool left, bool right, void *ctx)
 
 void Arcade3dApp::steer(int dx, int dy)
 {
-    (void)dy;
     if (!s_active) return;
-    gameSteerNudge(&s_active->steer_, dx, 280);
+    arcadeHostNudge(dx, dy);
+}
+
+void Arcade3dApp::press(void)
+{
+    if (s_active) arcadeHostPress();
+}
+
+void Arcade3dApp::clickCb(lv_event_t *e)
+{
+    auto *self = static_cast<Arcade3dApp *>(lv_event_get_user_data(e));
+    if (self && self == s_active && game_state() != GS_RACE && game_state() != GS_COUNTDOWN)
+        arcadeHostPress();
 }
 
 void Arcade3dApp::launch(void)
@@ -89,7 +101,8 @@ bool Arcade3dApp::open(void)
     canvas_ = gc.canvas;
 
     gameSteerBind(&steer_, root_, canvas_, &Arcade3dApp::applySteer, this);
-    gameSteerMakeHint(&steer_, root_, TR("Throttle auto — hold L/R side to steer"), 4000);
+    lv_obj_add_event_cb(canvas_, &Arcade3dApp::clickCb, LV_EVENT_CLICKED, this);
+    gameSteerMakeHint(&steer_, root_, TR("Tap to select • hold L/R to steer"), 5000);
 
     lv_obj_invalidate(canvas_);
     timer_ = lv_timer_create(timerCb, 33, this);

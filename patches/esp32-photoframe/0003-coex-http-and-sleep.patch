@@ -1,5 +1,5 @@
 diff --git a/main/http_server.c b/main/http_server.c
-index c808df7..710dae9 100644
+index abd8d96..1de632b 100644
 --- a/main/http_server.c
 +++ b/main/http_server.c
 @@ -1,4 +1,5 @@
@@ -8,14 +8,12 @@ index c808df7..710dae9 100644
  
  #include <dirent.h>
  #include <errno.h>
-@@ -195,6 +196,19 @@ static esp_err_t auth_gate(httpd_req_t *req)
+@@ -241,6 +242,17 @@ static esp_err_t auth_gate(httpd_req_t *req)
          httpd_resp_sendstr(req, "{\"error\":\"authentication required\"}");
          return ESP_OK;
      }
 +#if CONFIG_AIRDROP_COEX
-+    // During the ch6 dual-protocol window, GETs (and keep_alive) prove ordinary
-+    // Wi-Fi still works while AWDL may receive AirDrop. Block mutations that
-+    // would tear down the radio mid-experiment.
++    // Preserve read-only Wi-Fi access while AWDL shares the radio; defer HTTP mutations.
 +    if (airdrop_bridge_is_active() && req->method != HTTP_GET &&
 +        strcmp(req->uri, "/api/keep_alive") != 0) {
 +        httpd_resp_set_status(req, "503 Service Unavailable");
@@ -29,10 +27,10 @@ index c808df7..710dae9 100644
  }
  
 diff --git a/main/main.c b/main/main.c
-index de79471..725669a 100644
+index f57fe13..30f9624 100644
 --- a/main/main.c
 +++ b/main/main.c
-@@ -15,6 +17,7 @@
+@@ -17,6 +17,7 @@
  #include "display_manager.h"
  #include "driver/gpio.h"
  #include "esp_app_desc.h"
@@ -40,7 +38,7 @@ index de79471..725669a 100644
  #include "esp_heap_caps.h"
  #include "esp_littlefs.h"
  #include "esp_log.h"
-@@ -47,6 +50,11 @@
+@@ -50,6 +51,11 @@
  #include "wifi_provisioning.h"
  
  static const char *TAG = "main";
@@ -52,27 +50,25 @@ index de79471..725669a 100644
  
  // Log the current wall-clock (defined below; forward-declared so the SNTP
  // callback above the definition can use it too).
-@@ -783,11 +815,54 @@ void app_main(void)
+@@ -994,11 +1000,54 @@ void app_main(void)
          }
      }
  
 +#if !CONFIG_AIRDROP_COEX
      xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
--
 +#endif
+ 
      ESP_ERROR_CHECK(http_server_init());
      http_server_set_ready();
  
 +#if CONFIG_AIRDROP_COEX
-+    // ch6 dual-protocol experiment: STA already carries ordinary Wi-Fi; attach
-+    // AWDL on the same channel and keep HTTP GETs available as the Wi-Fi probe.
-+    // Defer buttons/downloads until the bounded window ends.
++    // Keep HTTP GETs available as the Wi-Fi probe during the bounded AWDL window.
 +    wifi_ap_record_t coex_ap;
 +    if (s_airdrop_recovery == AIRDROP_RECOVERY_MAGIC) {
 +        s_airdrop_recovery = 0;
 +        ESP_LOGW(TAG, "Skipping dual-protocol window once after incomplete cleanup; Wi-Fi continues");
 +    } else if (wifi_err == ESP_OK && esp_wifi_sta_get_ap_info(&coex_ap) == ESP_OK &&
-+        coex_ap.primary == AIRDROP_COEX_CHANNEL) {
++               coex_ap.primary == AIRDROP_COEX_CHANNEL) {
 +        char path[160] = {0};
 +        s_airdrop_recovery = AIRDROP_RECOVERY_MAGIC;
 +        power_manager_reset_sleep_timer();
@@ -105,11 +101,12 @@ index de79471..725669a 100644
 +    }
 +    xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
 +#endif
++
      ESP_LOGI(TAG, "PhotoFrame started successfully");
  
      if (wifi_err == ESP_OK) {
 diff --git a/main/power_manager.c b/main/power_manager.c
-index 3e5d29b..b242218 100644
+index b0077bf..31b52bd 100644
 --- a/main/power_manager.c
 +++ b/main/power_manager.c
 @@ -1,3 +1,4 @@
@@ -117,7 +114,7 @@ index 3e5d29b..b242218 100644
  #include "power_manager.h"
  
  #include <driver/gpio.h>
-@@ -117,6 +118,10 @@ static void rotation_timer_task(void *arg)
+@@ -107,6 +108,10 @@ static void rotation_timer_task(void *arg)
              continue;
          }
  
@@ -128,15 +125,16 @@ index 3e5d29b..b242218 100644
          // Handle active rotation when device stays awake and auto-rotate enabled
          if (config_manager_get_auto_rotate()) {
              int64_t now = esp_timer_get_time();  // Get absolute time in microseconds
-@@ -167,6 +172,11 @@ static void sleep_timer_task(void *arg)
-         // external power is present. Automated wakes (timer/rotate/clear) and
-         // always-on-battery operation keep power save: nobody is browsing, and
-         // full RX costs ~60-70mA extra.
+@@ -150,6 +155,12 @@ static void sleep_timer_task(void *arg)
+     while (1) {
+         vTaskDelay(pdMS_TO_TICKS(1000));
+ 
 +        if (airdrop_bridge_is_active()) {
 +            power_manager_reset_sleep_timer();
 +            wifi_manager_set_performance_mode(true);
 +            continue;
 +        }
-         bool usb_powered = board_hal_is_usb_connected();
-         bool interactive_wake =
-             (wakeup_source == WAKEUP_SOURCE_BOOT_BUTTON || wakeup_source == WAKEUP_SOURCE_NONE);
++
+         // Tiered WiFi power-save policy: disable modem power save (full RX,
+         // low latency, fast web UI) only when a user may actually be looking —
+         // an interactive wake on a deep-sleep frame (BOOT button or cold

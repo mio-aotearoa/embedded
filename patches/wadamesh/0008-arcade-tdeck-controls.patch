@@ -1,0 +1,40 @@
+diff --git a/src/ui-touch/UITask.cpp b/src/ui-touch/UITask.cpp
+index f2bcedf5..f67c0e07 100644
+--- a/src/ui-touch/UITask.cpp
++++ b/src/ui-touch/UITask.cpp
+@@ -59901,7 +59901,11 @@ static void updateTrackball(unsigned long now) {
+ 
+   // ---- Snake game ----
+   // While Snake is open the trackball steers it (no soft cursor on that page).
+-  if (SnakeGame::isOpen() || luaAppIsOpen()) {
++  if (SnakeGame::isOpen() || luaAppIsOpen()
++#if WADAMESH_ARCADE3D
++      || Arcade3dApp::isOpen()
++#endif
++  ) {
+     if (!lv_obj_has_flag(s_tb_cursor, LV_OBJ_FLAG_HIDDEN))
+       lv_obj_add_flag(s_tb_cursor, LV_OBJ_FLAG_HIDDEN);
+     // The centre button was simply dropped here, so a Lua app could be steered
+@@ -59919,8 +59923,22 @@ static void updateTrackball(unsigned long now) {
+       if (g_lv.task) g_lv.task->noteUserInput();
+     }
+     s_tb_click_prev_app = click_now;
++#if WADAMESH_ARCADE3D
++    static bool s_tb_click_prev_arcade = false;
++    if (Arcade3dApp::isOpen() && click_now && !s_tb_click_prev_arcade) {
++      Arcade3dApp::press();
++      if (g_lv.task) g_lv.task->noteUserInput();
++    }
++    s_tb_click_prev_arcade = click_now;
++#endif
+     if (moved && (dx != 0 || dy != 0)) {
+       if (luaAppIsOpen()) luaAppSteer(dx, dy);
++#if WADAMESH_ARCADE3D
++      else if (Arcade3dApp::isOpen()) Arcade3dApp::steer(dx, dy);
++#endif
++#if WADAMESH_VOXELFLIGHT
++      else if (VoxelFlightApp::isOpen()) VoxelFlightApp::steer(dx, dy);
++#endif
+       else                SnakeGame::steer(dx, dy);
+       if (g_lv.task) g_lv.task->noteUserInput();
+     }

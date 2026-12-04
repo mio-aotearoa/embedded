@@ -47,11 +47,14 @@ Do not land pure formatting-only diffs in patches.
 
 ## Game engines
 
-* **esp32s3-arcade-3d** `0001` — rename `config`/`utils` to `arcade_*`, manual
-  lateral steer, hill gravity on speed (not throttle state), faster auto-throttle
-  ramp, flat track run-up. Host: `firmware/tdeck-plus/arcade3d/`.
+* **esp32s3-arcade-3d** `0001` — adapt the upstream `main` engine names, manual
+  lateral steering and hill throttle behavior. The firmware host supplies the
+  T-Deck display, input, persistence, and PSRAM allocation shims. Trackball
+  movement, swipe steering, and center/tap confirmation are wired through
+  Wadamesh. Host: `firmware/tdeck-plus/arcade3d/`.
 * **voxel-flight** `0001` — `.ino` → `voxel_flight_game.cpp`, OLED → host RGB565
-  at panel size, hold-to-bank. Host + `font5x7.h`: `firmware/tdeck-plus/voxel_flight/`.
+  at panel size, hold-to-bank. `0002` moves the supersampling color/depth
+  buffers into PSRAM. Host + `font5x7.h`: `firmware/tdeck-plus/voxel_flight/`.
 
 ## Other series
 

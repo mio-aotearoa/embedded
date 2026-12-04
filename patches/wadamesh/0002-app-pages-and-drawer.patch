@@ -91,7 +91,7 @@ index 8ea6256f..e241e1be 100644
    }
 +#if WADAMESH_ARCADE3D
 +  if (Arcade3dApp::isOpen()) {
-+    if (swipe_x != 0) Arcade3dApp::steer(swipe_x < 0 ? -1 : 1, 0);
++    if (swipe_x != 0 || swipe_y != 0) Arcade3dApp::steer(swipe_x, swipe_y);
 +    return;
 +  }
 +#endif
@@ -104,19 +104,6 @@ index 8ea6256f..e241e1be 100644
    // Every OTHER full-screen app page (Airtime, Spectrum, RF Monitor, Discover, VNC, Remote,
    // Reader) also owns the screen, so swallow the swipe instead of letting it reach the tab
    // switcher behind the page. Making the page root opaque + CLICKABLE only stops CLICKS:
-@@ -58083,6 +58128,12 @@ static void updateTrackball(unsigned long now) {
-     s_tb_click_prev_app = click_now;
-     if (moved && (dx != 0 || dy != 0)) {
-       if (luaAppIsOpen()) luaAppSteer(dx, dy);
-+#if WADAMESH_ARCADE3D
-+      else if (Arcade3dApp::isOpen()) Arcade3dApp::steer(dx, dy);
-+#endif
-+#if WADAMESH_VOXELFLIGHT
-+      else if (VoxelFlightApp::isOpen()) VoxelFlightApp::steer(dx, dy);
-+#endif
-       else                SnakeGame::steer(dx, dy);
-       if (g_lv.task) g_lv.task->noteUserInput();
-     }
 @@ -65417,7 +65468,9 @@ static void showSubtleNotifyLvgl(const char* text, uint32_t duration_ms) {
    }
  

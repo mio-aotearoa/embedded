@@ -15,6 +15,7 @@ class Arcade3dApp
     static bool isOpen(void);
     static void dismiss(void);
     static void steer(int dx, int dy);
+    static void press(void);
 
   private:
     ~Arcade3dApp();
@@ -24,6 +25,7 @@ class Arcade3dApp
     static void timerCb(lv_timer_t *t);
     static void destroyAsync(void *p);
     static void applySteer(bool left, bool right, void *ctx);
+    static void clickCb(lv_event_t *e);
 
     static Arcade3dApp *s_active;
     static char barTitle_[24];
