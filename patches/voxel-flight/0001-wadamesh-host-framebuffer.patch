@@ -2,7 +2,7 @@ diff --git a/voxel-flight.ino b/voxel_flight_game.cpp
 similarity index 89%
 rename from voxel-flight.ino
 rename to voxel_flight_game.cpp
-index c565f16..5ef0aa5 100644
+index c565f16..65fbefe 100644
 --- a/voxel-flight.ino
 +++ b/voxel_flight_game.cpp
 @@ -1,52 +1,33 @@
@@ -409,6 +409,17 @@ index c565f16..5ef0aa5 100644
      X += dX >> 1; Y += dY >> 1;                     // sample at column centres
      for (int i = 0; i < W; i++, X += dX, Y += dY) {
        int yb = ybuf[i];
+@@ -2184,8 +2198,8 @@ void planePoint(float f, float r, float u, int32_t &wx, int32_t &wy, float &wh)
+ // within SS_BIAS of (stripes, panels and canopies sit on the surfaces they're painted on).
+ const int SS_N = 96;
+ const uint16_t SS_EMPTY = 0xFFFF, SS_BIAS = 80;   // depth in 1/256 cell
+-uint16_t ssCol[SS_N * SS_N];
+-uint16_t ssZ[SS_N * SS_N];
++uint16_t* ssCol = nullptr;
++uint16_t* ssZ = nullptr;
+ int ssOX, ssOY;                              // screen position of the buffer's top-left
+ bool ssStipple = false;                      // only every other sample, both ways (see-through)
+ 
 @@ -2431,7 +2445,7 @@ void setupShadow() {
  // Each plane spins on a turntable under a soft spotlight with its name and three stat bars
  // (speed, agility, cruising height). Press BOOT to fly the one on screen; after all three have
@@ -482,7 +493,7 @@ index c565f16..5ef0aa5 100644
    for (int i = 0; i < 256; i++) sin8[i] = 128 + 127.0f * sinf(i * 6.2831853f / 256.0f);
    for (int i = 0; i < 32; i++) { float f = i / 32.0f; smooth32[i] = (uint8_t)min(255.0f, 256 * f * f * (3 - 2 * f)); }
    buildMatLit();
-@@ -2570,97 +2559,96 @@ void generateWorld() {
+@@ -2570,97 +2559,103 @@ void generateWorld() {
    for (int f = 0; f < 16; f++) buildFogLevel(f);
  }
  
@@ -511,6 +522,13 @@ index c565f16..5ef0aa5 100644
 +  Serial.printf("Voxel Flight %dx%d\n", W, H);
 +
 +  const size_t px = (size_t)W * (size_t)H;
++  const size_t ssBytes = (size_t)SS_N * (size_t)SS_N * sizeof(uint16_t);
++  if (!ssCol) ssCol = (uint16_t*)heap_caps_malloc(ssBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++  if (!ssZ) ssZ = (uint16_t*)heap_caps_malloc(ssBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++  if (!ssCol || !ssZ) {
++    Serial.println(F("voxel: no PSRAM for plane buffers"));
++    return false;
++  }
 +  if (fb) { heap_caps_free(fb); fb = nullptr; }
 +  if (zb) { heap_caps_free(zb); zb = nullptr; }
 +  fb = (uint16_t *)heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -538,7 +556,7 @@ index c565f16..5ef0aa5 100644
    buildTables();
 -  memset(ssZ, 0xFF, sizeof(ssZ));              // plane drawing buffer starts empty
 -  Serial.printf("%d distance steps, view %d cells\n", numSteps, (int)ZFAR);
-+  memset(ssZ, 0xFF, sizeof(ssZ));
++  memset(ssZ, 0xFF, (size_t)SS_N * (size_t)SS_N * sizeof(*ssZ));
    int pick = runSelection();
    if (FORCE_PLANE >= 0) pick = FORCE_PLANE;
    PL = &PLANES[pick];

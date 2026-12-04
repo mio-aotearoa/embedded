@@ -2,7 +2,7 @@
 //
 // Shared HTTP(S) GET with manual redirect following. HTTPClient cannot reconnect
 // a caller-supplied WiFiClientSecure across hosts, so every app that fetches
-// over TLS (downloads, Kiwix catalogue, Browser) uses this instead of copying
+// over TLS (downloads, Kiwix catalogue, Reader, Browser, downloads and Kiwix) use this instead of copying
 // the hop loop.
 #pragma once
 

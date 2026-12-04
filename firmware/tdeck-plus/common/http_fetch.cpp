@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "http_fetch.h"
 #include "psram_alloc.h"
+#include "tls_roots.h"
 
 #include <WiFi.h>
 #include <mbedtls/platform.h>
@@ -83,7 +84,7 @@ bool HttpFetch::openGet(const char *url, char *urlBuf, size_t urlCap, char *err,
                 if (err && errLen) snprintf(err, errLen, "out of memory for TLS");
                 return false;
             }
-            tls_->setInsecure();  // no cert store on the device
+            tls_->setCACert(kPublicTlsRoots);
             tls_->setHandshakeTimeout(45);
             began = http_.begin(*tls_, urlBuf);
         }

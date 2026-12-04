@@ -31,10 +31,13 @@ diff --git a/src/ui-touch/UITask.cpp b/src/ui-touch/UITask.cpp
 index 8ea6256f..e241e1be 100644
 --- a/src/ui-touch/UITask.cpp
 +++ b/src/ui-touch/UITask.cpp
-@@ -164,6 +164,30 @@ static void* wadaMp3Scratch() { return s_wada_mp3_scratch; }
+@@ -164,6 +164,33 @@ static void* wadaMp3Scratch() { return s_wada_mp3_scratch; }
  #include <Utils.h>
  #include <LvglPsramAlloc.h>   // PSRAM-preferred alloc helpers for the map tile cache
  #include "SnakeGame.h"        // Apps → Snake (self-contained game module)
++#if WADAMESH_BROWSER
++#include "http_fetch.h"
++#endif
 +#if WADAMESH_KIWIX
 +#include "kiwix_app.h"         // Apps → Kiwix: ZIM archives on the card, articles in the Reader
 +#endif

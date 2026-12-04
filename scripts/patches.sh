@@ -56,12 +56,11 @@ apply_patch() {
         echo "    already applied: $(basename "$patch")"
         return 0
     fi
-    # Plain apply keeps the submodule index untouched; fall back to a three-way
-    # merge only when the patch no longer applies to the moved upstream.
-    if ! git -C "$dir" apply "$patch"; then
-        if ! git -C "$dir" apply --3way "$patch"; then
-            die "failed to apply $(basename "$patch") in $dir (resolve manually, then 'patches.sh refresh')"
-        fi
+    # Use a three-way apply so additions and renames are represented in the
+    # submodule index. This makes the reverse-check above reliably recognize
+    # the patch on the next run, including when a patch creates a renamed file.
+    if ! git -C "$dir" apply --3way "$patch"; then
+        die "failed to apply $(basename "$patch") in $dir (resolve manually, then 'patches.sh refresh')"
     fi
     echo "    applied: $(basename "$patch")"
 }

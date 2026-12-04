@@ -1,8 +1,7 @@
 diff --git a/src/ui-touch/UITask.cpp b/src/ui-touch/UITask.cpp
-index e241e1be..578ebd2a 100644
 --- a/src/ui-touch/UITask.cpp
 +++ b/src/ui-touch/UITask.cpp
-@@ -35149,6 +35149,7 @@ static const char    kReaderHomeUrl[] = "sd:/home.htm";
+@@ -36374,6 +36374,7 @@
  static const char    kReaderChangelogUrl[] = "http://wadamesh.com/changelog.html";
  static lv_obj_t*     s_reader_root   = nullptr;
  static lv_obj_t*     s_reader_url_ta = nullptr;
@@ -10,7 +9,7 @@ index e241e1be..578ebd2a 100644
  static lv_obj_t*     s_reader_go     = nullptr;
  static lv_obj_t*     s_reader_editbtn= nullptr;    // floating "edit URL" button (shown while reading)
  static lv_obj_t*     s_reader_scroll = nullptr;    // flex-column body container (holds text + link labels)
-@@ -35167,7 +35168,7 @@ static auto&         s_reader_pending_url = psramStatic<char[300]>();
+@@ -36392,7 +36393,7 @@
  static char          s_reader_msg[110] = "";       // status text (worker writes, UI shows)
  static TaskHandle_t  s_reader_task    = nullptr;
  static bool          s_reader_pristine = false;    // URL field still holds the untouched default
@@ -19,7 +18,7 @@ index e241e1be..578ebd2a 100644
  static const size_t  kReaderTextCap =  60 * 1024;  // max extracted text we keep
  // Links found on the page: byte range in s_reader_text + resolved absolute href.
  using ReaderLink = ReaderContent::Link;
-@@ -35334,20 +35335,61 @@ static void readerFetchBody() {
+@@ -36559,28 +36560,82 @@
    if (!raw) { rawcap = 24 * 1024; raw = (uint8_t*)heap_caps_malloc(rawcap, MALLOC_CAP_SPIRAM); }
    int code = -1; size_t total = 0; bool source_ok = false;
    ReaderLocalResult local_result = ReaderLocalResult::NoStorage;
@@ -35,42 +34,58 @@ index e241e1be..578ebd2a 100644
                                       text_mode ? &txt_size : nullptr, text_mode ? &txt_at : nullptr);
        source_ok = local_result == ReaderLocalResult::Ok;
      } else {
-+      // Follow redirects here rather than inside HTTPClient: it cannot re-connect
-+      // a caller-supplied WiFiClientSecure across hosts, and sites that redirect
-+      // (duckduckgo.com, Hugging Face, the Kiwix mirror) then failed as "HTTP -1".
-       HTTPClient httpc;
+-      HTTPClient httpc;
 -      httpc.setReuse(false); httpc.setConnectTimeout(9000); httpc.setTimeout(15000);
 -      httpc.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS); httpc.setUserAgent("wadamesh-reader");
 -      WiFiClientSecure scli; WiFiClient pcli; bool began;
 -      if (https) { scli.setInsecure(); began = httpc.begin(scli, url); }
 -      else       {                       began = httpc.begin(pcli, url); }
 -      if (began) { httpc.addHeader("Accept-Encoding", "identity"); code = httpc.GET(); }
+-      if (code == HTTP_CODE_OK) {
++#if WADAMESH_BROWSER
++      // Use the firmware's shared HTTP stack for redirects, TLS verification,
++      // timeouts, and stream ownership. This keeps the Reader and Browser on the
++      // same implementation instead of maintaining another redirect loop.
++      HttpFetch fetch;
++      char fetch_error[96];
++      progress(https ? "TLS connect\xe2\x80\xa6" : "Connecting\xe2\x80\xa6");
++      if (fetch.openGet(url, url, sizeof url, fetch_error, sizeof fetch_error,
++                        9000, 15000, 4)) {
++        code = fetch.httpCode();
++        progress("Downloading\xe2\x80\xa6");
+         ReaderBufferStream sink(raw, rawcap - 1, generation);
+-        const int transfer_result = httpc.writeToStream(&sink);
++        const int transfer_result = fetch.client().writeToStream(&sink);
+         total = sink.size();
+         source_ok = transfer_result >= 0 || sink.full() || total > 0;
++      } else {
++        code = fetch.httpCode();
++        snprintf(result_msg, sizeof result_msg, "%s",
++                 fetch_error[0] ? fetch_error : "Fetch failed");
+       }
+-      httpc.end();
++      fetch.close();
++#else
++      // Preserve the upstream reader path on boards that do not compile the
++      // T-Deck shared HTTP helpers.
++      HTTPClient httpc;
 +      WiFiClientSecure scli; WiFiClient pcli;
 +      for (int hop = 0; hop <= 4; ++hop) {
-+        const bool tls = readerCiPrefix(url, strlen(url), "https://");
-+        if (hop == 0) progress(tls ? "TLS connect\xe2\x80\xa6" : "Connecting\xe2\x80\xa6");
-+        else {
-+          char hopmsg[48];
-+          snprintf(hopmsg, sizeof hopmsg, "Redirect %d\xe2\x80\xa6", hop);
-+          progress(hopmsg);
-+        }
 +        httpc.setReuse(false); httpc.setConnectTimeout(9000); httpc.setTimeout(15000);
 +        httpc.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
 +        httpc.setUserAgent("Mozilla/5.0 (compatible; wadamesh-reader)");
-+        bool began;
-+        if (tls) { scli.setInsecure(); began = httpc.begin(scli, url); }
-+        else     {                     began = httpc.begin(pcli, url); }
++        const bool tls = readerCiPrefix(url, strlen(url), "https://");
++        const bool began = tls ? (scli.setInsecure(), httpc.begin(scli, url))
++                               : httpc.begin(pcli, url);
 +        if (!began) { httpc.end(); break; }
 +        httpc.addHeader("Accept-Encoding", "identity");
-+        progress(tls ? "HTTPS GET\xe2\x80\xa6" : "HTTP GET\xe2\x80\xa6");
 +        code = httpc.GET();
 +        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
 +          String loc = httpc.header("Location");
 +          httpc.end();
 +          if (!loc.length() || hop == 4) { code = -1; break; }
-+          if (loc.startsWith("http")) {
-+            snprintf(url, sizeof url, "%s", loc.c_str());
-+          } else {
++          if (loc.startsWith("http")) snprintf(url, sizeof url, "%s", loc.c_str());
++          else {
 +            const char* scheme = strstr(url, "://");
 +            const char* slash = scheme ? strchr(scheme + 3, '/') : nullptr;
 +            const size_t base_len = slash ? (size_t)(slash - url) : strlen(url);
@@ -80,22 +95,36 @@ index e241e1be..578ebd2a 100644
 +          }
 +          continue;
 +        }
++        if (code == HTTP_CODE_OK) {
++          ReaderBufferStream sink(raw, rawcap - 1, generation);
++          const int transfer_result = httpc.writeToStream(&sink);
++          total = sink.size();
++          source_ok = transfer_result >= 0 || sink.full() || total > 0;
++        }
++        httpc.end();
 +        break;
 +      }
-       if (code == HTTP_CODE_OK) {
-+        progress("Downloading\xe2\x80\xa6");
-         ReaderBufferStream sink(raw, rawcap - 1, generation);
-         const int transfer_result = httpc.writeToStream(&sink);
-         total = sink.size();
-@@ -35356,6 +35398,7 @@ static void readerFetchBody() {
-       httpc.end();
++#endif
      }
    }
 +  if (source_ok) progress("Parsing page\xe2\x80\xa6");
    if (!raw) snprintf(result_msg, sizeof result_msg, "Out of memory");
    else if (source_ok && total >= 2 && raw[0] == 0x1f && (uint8_t)raw[1] == 0x8b)
      snprintf(result_msg, sizeof result_msg, "Page is gzip-compressed \xe2\x80\x94 not supported yet");
-@@ -35552,7 +35595,26 @@ static void readerShowMessage(const char* msg, uint32_t color) {
+@@ -36639,9 +36694,9 @@
+     else if (local_result == ReaderLocalResult::ReadFailed) snprintf(result_msg, sizeof result_msg, "Couldn't read SD file");
+     else snprintf(result_msg, sizeof result_msg, "SD file not found");
+   }
+-  else if (code > 0) { snprintf(result_msg, sizeof result_msg, "HTTP %d", code); }
+-  else if (https)    { snprintf(result_msg, sizeof result_msg, "Couldn't load (offline, bad URL, or no memory for https: try http://)"); }
+-  else               { snprintf(result_msg, sizeof result_msg, "Couldn't load (offline or bad URL)"); }
++  else if (!result_msg[0] && code > 0) { snprintf(result_msg, sizeof result_msg, "HTTP %d", code); }
++  else if (!result_msg[0] && https)    { snprintf(result_msg, sizeof result_msg, "Couldn't load (offline, bad URL, or no memory for https: try http://)"); }
++  else if (!result_msg[0])             { snprintf(result_msg, sizeof result_msg, "Couldn't load (offline or bad URL)"); }
+   if (raw) heap_caps_free(raw);
+   if (generation == s_reader_generation) {
+     s_reader_ok = result_ok;
+@@ -36777,7 +36832,26 @@
    lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
    lv_label_set_text(l, msg);
  }
@@ -123,7 +152,7 @@ index e241e1be..578ebd2a 100644
  // Rebuild the body: flowing text split into paragraph labels + tappable link labels.
  static void readerRenderBody() {
    if (!s_reader_scroll) return;
-@@ -78150,7 +78212,10 @@ static void refreshStatusLabels() {
+@@ -80004,7 +80078,10 @@
        readerStart(pending_url);
      } else {
        if (s_reader_status) lv_label_set_text(s_reader_status, s_reader_msg);

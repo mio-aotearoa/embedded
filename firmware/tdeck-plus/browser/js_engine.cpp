@@ -13,6 +13,7 @@
 // script computes is discarded, and external (src=) scripts are not fetched.
 #include "js_engine.h"
 
+#include <chrono>
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +28,22 @@ namespace
 constexpr size_t kWriteCap = 4096;
 constexpr size_t kExtraCap = 16 * 1024;
 constexpr size_t kMsgCap = 128;
+constexpr auto kScriptBudget = std::chrono::milliseconds(200);
+
+struct ScriptBudget
+{
+    std::chrono::steady_clock::time_point started;
+    bool expired = false;
+};
+
+bool scriptBudgetExpired(void *udata)
+{
+    ScriptBudget *budget = static_cast<ScriptBudget *>(udata);
+    if (!budget) return true;
+    if (!budget->expired && std::chrono::steady_clock::now() - budget->started >= kScriptBudget)
+        budget->expired = true;
+    return budget->expired;
+}
 
 char s_write[kWriteCap];
 size_t s_writeLen = 0;
@@ -125,6 +142,11 @@ void installGlobals(duk_context *ctx)
 }
 }  // namespace
 
+extern "C" int browserJsExecTimeoutCheck(void *udata)
+{
+    return scriptBudgetExpired(udata) ? 1 : 0;
+}
+
 const char *browserJsLastLog(void) { return s_log; }
 const char *browserJsLastError(void) { return s_error; }
 
@@ -136,7 +158,9 @@ char *browserJsApplyScripts(const char *html, size_t len, size_t *outLenOut)
     if (!html || len == 0) return nullptr;
     if (findCi(html, len, 0, "<script") == SIZE_MAX) return nullptr;
 
-    duk_context *ctx = duk_create_heap(nullptr, nullptr, nullptr, nullptr, nullptr);
+    ScriptBudget budget;
+    budget.started = std::chrono::steady_clock::now();
+    duk_context *ctx = duk_create_heap(nullptr, nullptr, nullptr, &budget, nullptr);
     if (!ctx) return nullptr;
     installGlobals(ctx);
 
@@ -185,7 +209,9 @@ char *browserJsApplyScripts(const char *html, size_t len, size_t *outLenOut)
                 if (duk_peval_lstring(ctx, src, bodyLen) != 0 && s_error[0] == 0)
                 {
                     const char *msg = duk_safe_to_string(ctx, -1);
-                    snprintf(s_error, sizeof s_error, "%s", msg ? msg : "JavaScript error");
+                    snprintf(s_error, sizeof s_error, "%s",
+                             budget.expired ? "JavaScript time limit exceeded" :
+                             (msg ? msg : "JavaScript error"));
                 }
                 free(src);
                 duk_set_top(ctx, 0);

@@ -57,6 +57,8 @@ struct FetchState
     char url[1536];  // CDN redirect URLs are long (same budget as http_download)
     char *body;
     size_t len;
+    char *scripted;
+    size_t scriptedLen;
     char err[96];
 };
 
@@ -330,6 +332,16 @@ bool BrowserApp::open(void)
 void BrowserApp::close(void)
 {
     s_fetch.discard = true;
+    if (__atomic_exchange_n(&s_fetch.done, false, __ATOMIC_ACQ_REL))
+    {
+        free(s_fetch.scripted);
+        free(s_fetch.body);
+        s_fetch.scripted = nullptr;
+        s_fetch.scriptedLen = 0;
+        s_fetch.body = nullptr;
+        s_fetch.len = 0;
+        s_fetch.ok = false;
+    }
     if (timer_)
     {
         lv_timer_del(timer_);
@@ -396,7 +408,7 @@ void BrowserApp::navigate(const char *url)
     s_fetch.running = true;
     setStatus(TR("Connecting\xE2\x80\xA6"));
 
-    if (xTaskCreatePinnedToCore(fetchTask, "browser-fetch", 8192, nullptr, 1, nullptr, 0) != pdPASS)
+    if (xTaskCreatePinnedToCore(fetchTask, "browser-fetch", 16384, nullptr, 1, nullptr, 0) != pdPASS)
     {
         s_fetch.running = false;
         notify(TR("Cannot start the fetch"));
@@ -414,8 +426,8 @@ void BrowserApp::fetchTask(void *)
     if (!fetch.openGet(current, current, sizeof current, f.err, sizeof f.err,
                        /*connectTimeoutMs=*/9000, /*readTimeoutMs=*/9000, /*maxHops=*/4))
     {
+        __atomic_store_n(&f.done, true, __ATOMIC_RELEASE);
         f.running = false;
-        f.done = true;
         vTaskDelete(nullptr);
         return;
     }
@@ -439,8 +451,8 @@ void BrowserApp::fetchTask(void *)
     if (!buf)
     {
         snprintf(f.err, sizeof f.err, "%s", "Out of memory for the page");
+        __atomic_store_n(&f.done, true, __ATOMIC_RELEASE);
         f.running = false;
-        f.done = true;
         vTaskDelete(nullptr);
         return;
     }
@@ -450,8 +462,23 @@ void BrowserApp::fetchTask(void *)
     f.body = buf;
     f.len = len;
     f.ok = true;
+    size_t scriptedLen = 0;
+    f.scripted = browserJsApplyScripts(buf, len, &scriptedLen);
+    f.scriptedLen = scriptedLen;
+
+    if (f.discard)
+    {
+        free(f.scripted);
+        free(f.body);
+        f.scripted = nullptr;
+        f.body = nullptr;
+        f.running = false;
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    __atomic_store_n(&f.done, true, __ATOMIC_RELEASE);
     f.running = false;
-    f.done = true;
     vTaskDelete(nullptr);
 }
 
@@ -462,16 +489,13 @@ void BrowserApp::renderPage(void)
     lv_obj_clean(view_);
     const lv_coord_t w = lv_obj_get_width(view_);
 
-    // Inline scripts run first: document.write() output replaces its <script>
-    // block, so Lexbor lays out what the page produced rather than the source.
-    size_t scriptedLen = 0;
-    char *scripted = browserJsApplyScripts(s_fetch.body, s_fetch.len, &scriptedLen);
-    const char *html = scripted ? scripted : s_fetch.body;
-    const size_t htmlLen = scripted ? scriptedLen : s_fetch.len;
+    // Inline scripts were executed on the fetch worker, keeping Duktape off the
+    // LVGL timer task. document.write() output replaces each script block.
+    const char *html = s_fetch.scripted ? s_fetch.scripted : s_fetch.body;
+    const size_t htmlLen = s_fetch.scripted ? s_fetch.scriptedLen : s_fetch.len;
 
     const RenderResult result = tactilebrowser_render_html_string(
         s_fetch.url, html, htmlLen, view_, w, 4000);
-    free(scripted);
 
     if (result != RENDER_SUCCESS)
     {
@@ -542,17 +566,20 @@ void BrowserApp::tickCb(lv_timer_t *)
     BrowserApp *app = s_active;
     if (!app) return;
 
-    if (s_fetch.done && s_fetch.ok)
+    if (__atomic_load_n(&s_fetch.done, __ATOMIC_ACQUIRE) && s_fetch.ok)
     {
         s_fetch.done = false;
         app->renderPage();
+        free(s_fetch.scripted);
+        s_fetch.scripted = nullptr;
+        s_fetch.scriptedLen = 0;
         free(s_fetch.body);
         s_fetch.body = nullptr;
         s_fetch.len = 0;
         s_fetch.ok = false;
         return;
     }
-    if (s_fetch.done && !s_fetch.ok)
+    if (__atomic_load_n(&s_fetch.done, __ATOMIC_ACQUIRE) && !s_fetch.ok)
     {
         s_fetch.done = false;
         app->notify(s_fetch.err[0] ? s_fetch.err : TR("The page could not be loaded"), 3200);
