@@ -2,7 +2,7 @@ diff --git a/src/ui-touch/AppPage.h b/src/ui-touch/AppPage.h
 index 484c510a..b05aad5f 100644
 --- a/src/ui-touch/AppPage.h
 +++ b/src/ui-touch/AppPage.h
-@@ -36,6 +36,24 @@ lv_coord_t appPageContentTop();
+@@ -36,6 +36,27 @@ lv_coord_t appPageContentTop();
  /** Usable content height below the status bar. */
  lv_coord_t appPageContentH();
  
@@ -23,6 +23,9 @@ index 484c510a..b05aad5f 100644
 + * text field cannot receive hardware keystrokes at all.
 + */
 +void appPageBindTextField(lv_obj_t* ta);
++
++/** Hide the status bar while a page owns the full display, then restore it. */
++void appPageSetStatusBarVisible(bool visible);
 +
  /**
   * Create a page root: full width, from just under the status bar to the bottom of the
@@ -65,10 +68,16 @@ index 8ea6256f..e241e1be 100644
  #include "LuaHost.h"          // Lua app host (LUA_APPS.md; Phase 0 spike gate)
  #include "LuaAppHost.h"       // sandboxed Lua apps (LUA_APPS.md Phase 1; self-gated on CAP_LUA_APPS)
  #include "StoreFilter.h"      // Store > Apps search + sort (#863)
-@@ -3132,6 +3156,13 @@ lv_coord_t appPageContentH() {
+@@ -3132,6 +3156,19 @@ lv_coord_t appPageContentH() {
    return (lv_coord_t)(lv_disp_get_ver_res(nullptr) - appPageContentTop());
  }
  
++void appPageSetStatusBarVisible(bool visible) {
++  if (!g_statusbar.root) return;
++  if (visible) lv_obj_clear_flag(g_statusbar.root, LV_OBJ_FLAG_HIDDEN);
++  else         lv_obj_add_flag(g_statusbar.root, LV_OBJ_FLAG_HIDDEN);
++}
++
 +lv_coord_t appPageBarCover() {
 +  // statusBarCurH() is the bar the page really has: two rows after
 +  // appPageBegin(), one after appPageBeginSlim().

@@ -1,0 +1,31 @@
+diff --git a/ui.cpp b/ui.cpp
+--- a/ui.cpp
++++ b/ui.cpp
+@@ -428,5 +428,7 @@
+ const char* ui_hintNav() {
+-#if !PLATFORM_ESP32
++#if defined(ARCADE_TDECK_HOST)
++  return "TRACKBALL MOVE   ENTER OK   Q BACK";
++#elif !PLATFORM_ESP32
+   return "ARROWS MOVE   ENTER OK   ESC BACK";
+ #elif BOARD == BOARD_DEVKIT
+   return "LEFT / RIGHT MOVE   BOTH BUTTONS OK";
+@@ -438,5 +440,7 @@
+ const char* ui_hintConfirm() {
+-#if !PLATFORM_ESP32
++#if defined(ARCADE_TDECK_HOST)
++  return "PRESS ENTER";
++#elif !PLATFORM_ESP32
+   return "PRESS ENTER";
+ #elif BOARD == BOARD_DEVKIT
+   return "PRESS BOTH BUTTONS";
+@@ -449,5 +453,7 @@
+ // How to drive, two short lines (shown on the grid)
+ static const char* hintDrive(int line) {
+-#if !PLATFORM_ESP32
++#if defined(ARCADE_TDECK_HOST)
++  return line ? "ENTER PAUSE   Q EXIT" : "TRACKBALL / SWIPE STEER";
++#elif !PLATFORM_ESP32
+   return line ? "SPACE BRAKE  ENTER PAUSE" : "ARROWS STEER  X TURBO";
+ #elif BOARD == BOARD_DEVKIT
+   return line ? "HOLD BOTH TO PAUSE" : "BUTTONS STEER";

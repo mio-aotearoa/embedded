@@ -15,6 +15,7 @@ struct GameCanvas
     lv_obj_t* canvas = nullptr;
     lv_color_t* buf = nullptr;
     bool own_buf = false;
+    bool fullscreen = false;
     int w = 0;
     int h = 0;
 };
@@ -33,12 +34,21 @@ inline int gameCanvasPanelH(void)
 }
 
 inline bool gameCanvasOpen(GameCanvas* g, uint32_t bg, const char* title, void (*dismiss)(),
-                           lv_color_t* external_buf, int w, int h)
+                           lv_color_t* external_buf, int w, int h, bool fullscreen = false)
 {
     if (!g || w <= 0 || h <= 0) return false;
     g->root = appPageCreateRoot(bg);
     if (!g->root) return false;
     appPageBeginSlim(title, dismiss);
+    g->fullscreen = fullscreen;
+    if (fullscreen)
+    {
+        const lv_coord_t sw = lv_disp_get_hor_res(nullptr);
+        const lv_coord_t sh = lv_disp_get_ver_res(nullptr);
+        appPageSetStatusBarVisible(false);
+        lv_obj_set_pos(g->root, 0, 0);
+        lv_obj_set_size(g->root, sw, sh);
+    }
     g->w = w;
     g->h = h;
     g->own_buf = external_buf == nullptr;
@@ -46,6 +56,7 @@ inline bool gameCanvasOpen(GameCanvas* g, uint32_t bg, const char* title, void (
                           : (lv_color_t*)lvglPsramAlloc((size_t)w * (size_t)h * sizeof(lv_color_t));
     if (!g->buf)
     {
+        if (g->fullscreen) appPageSetStatusBarVisible(true);
         appPageEnd(dismiss);
         appPageDeleteRootAsync(g->root);
         g->root = nullptr;
@@ -64,6 +75,7 @@ inline void gameCanvasClose(GameCanvas* g, void (*dismiss)())
 {
     if (!g) return;
     appPageEnd(dismiss);
+    if (g->fullscreen) appPageSetStatusBarVisible(true);
     appPageDeleteRootAsync(g->root);
     g->root = nullptr;
     g->canvas = nullptr;
@@ -74,4 +86,5 @@ inline void gameCanvasClose(GameCanvas* g, void (*dismiss)())
     }
     g->own_buf = false;
     g->w = g->h = 0;
+    g->fullscreen = false;
 }

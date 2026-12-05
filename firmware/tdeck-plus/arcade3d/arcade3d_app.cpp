@@ -88,7 +88,7 @@ bool Arcade3dApp::open(void)
 
     snprintf(barTitle_, sizeof barTitle_, "%s", TR("OutRun"));
     GameCanvas gc{};
-    if (!gameCanvasOpen(&gc, 0x000000, barTitle_, &Arcade3dApp::dismiss, game_buf_, SCR_W, SCR_H) ||
+    if (!gameCanvasOpen(&gc, 0x000000, barTitle_, &Arcade3dApp::dismiss, game_buf_, SCR_W, SCR_H, true) ||
         !arcadeHostBegin(reinterpret_cast<uint16_t *>(game_buf_)))
     {
         if (gc.root) gameCanvasClose(&gc, &Arcade3dApp::dismiss);
@@ -102,7 +102,7 @@ bool Arcade3dApp::open(void)
 
     gameSteerBind(&steer_, root_, canvas_, &Arcade3dApp::applySteer, this);
     lv_obj_add_event_cb(canvas_, &Arcade3dApp::clickCb, LV_EVENT_CLICKED, this);
-    gameSteerMakeHint(&steer_, root_, TR("Tap to select • hold L/R to steer"), 5000);
+    gameSteerMakeHint(&steer_, root_, TR("Enter = select • Q = exit • trackball = steer"), 5000);
 
     lv_obj_invalidate(canvas_);
     timer_ = lv_timer_create(timerCb, 33, this);

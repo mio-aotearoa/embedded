@@ -6,8 +6,9 @@
 #include <lvgl.h>
 
 // OutRun-style pseudo-3D racer (esp32s3-arcade-3d), as a wadamesh AppPage.
+// Runs fullscreen so the native 320×240 frame is not clipped by the host bar.
 // Throttle is automatic; steer with swipe, trackball, or hold left/right half
-// of the screen. Renders at the game's native 320×240 (1:1, no stretch).
+// of the screen. Enter selects/starts; Q exits.
 class Arcade3dApp
 {
   public:

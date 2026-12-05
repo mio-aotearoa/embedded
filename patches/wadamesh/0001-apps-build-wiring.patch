@@ -167,3 +167,15 @@ index 779a0836..f532874f 100644
    #define CAP_LOCK_SCREEN  1
  
  #elif defined(HAS_RAK_TAP_V2)         // ===== RAK WisMesh Tap V2 (ESP32-S3) =====
+  #define CAP_LOCK_SCREEN  1
+diff --git a/platformio.ini b/platformio.ini
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -761,6 +761,7 @@
+   ; --- OutRun (esp32s3-arcade-3d) + Voxel Flight ---
+   ; Game engines live in third_party/ as submodules; firmware/ only has AppPage hosts.
+   -D WADAMESH_ARCADE3D=1
++  -D ARCADE_TDECK_HOST=1
+   -I ../../third_party/esp32s3-arcade-3d
+   -I ../../firmware/tdeck-plus/arcade3d
+   -D WADAMESH_VOXELFLIGHT=1

@@ -38,3 +38,24 @@ index f2bcedf5..f67c0e07 100644
        else                SnakeGame::steer(dx, dy);
        if (g_lv.task) g_lv.task->noteUserInput();
      }
+diff --git a/src/ui-touch/UITask.cpp b/src/ui-touch/UITask.cpp
+--- a/src/ui-touch/UITask.cpp
++++ b/src/ui-touch/UITask.cpp
+@@ -65829,6 +65835,17 @@
+   // Any key other than the lock key (space) aborts a pending lock countdown.
+   if (s_locking_deadline && key != ' ') cancelLockingCountdown();
+ #endif
++#if WADAMESH_ARCADE3D
++  // The fullscreen racer owns the physical keyboard while it is open: Enter
++  // confirms/starts, Q or Backspace exits, and unrelated shortcuts cannot
++  // reach the UI hidden behind the game page.
++  if (Arcade3dApp::isOpen()) {
++    if (key == 0x0D || key == 0x0A || key == LV_KEY_ENTER) Arcade3dApp::press();
++    else if (key == 'q' || key == 'Q' || key == 0x08 || key == 27) Arcade3dApp::dismiss();
++    if (g_lv.task) g_lv.task->noteUserInput();
++    return;
++  }
++#endif
+   // The on-screen keyboard is never shown on the T-Deck, but a textarea is still
+   // bound to it on focus — that binding is our target.
+   lv_obj_t* ta_focused = lv_keyboard_get_textarea(g_lv.keyboard);

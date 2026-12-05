@@ -14,7 +14,7 @@ PlatformIO env by `patches/wadamesh/`.
 | LocalSend | `localsend/` | protocol v2 send + receive; ArduinoJson + HTTP |
 | Download | `downloader/` | any HTTP(S) URL → SD |
 | Elements | `periodic/` | NeoCalculator `ChemDatabase.h` |
-| OutRun | `arcade3d/` | host + TFT shim; engine submodule |
+| OutRun | `arcade3d/` | fullscreen host + TFT shim; Enter selects, Q exits; engine submodule |
 | Voxel Flight | `voxel_flight/` | host; engine submodule |
 
 Shared under `common/`: `http_fetch`, `http_download`, `sd_atomic`,
