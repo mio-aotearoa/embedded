@@ -2,10 +2,10 @@ diff --git a/voxel-flight.ino b/voxel_flight_game.cpp
 similarity index 89%
 rename from voxel-flight.ino
 rename to voxel_flight_game.cpp
-index c565f16..65fbefe 100644
+index af3156b..8891d25 100644
 --- a/voxel-flight.ino
 +++ b/voxel_flight_game.cpp
-@@ -1,52 +1,33 @@
+@@ -1,68 +1,46 @@
 -// ESP32-C3 Voxel Flight: pick a plane, then fly it third-person over endless procedural
 -// countryside and skyscraper cities, on the 0.6" 64x64 SSD1357 colour OLED.
 -// Wiring: GND->GND  VCC->3V3  SCL->GPIO4  SDA->GPIO6  CS->GPIO7  DC->GPIO1  RES->GPIO0
@@ -85,32 +85,43 @@ index c565f16..65fbefe 100644
  uint8_t  sin8[256];
  uint8_t  smooth32[32];
  
-@@ -54,9 +35,9 @@ const uint32_t FRAME_MS = 33;      // ~30 fps target
+ const uint32_t FRAME_MS = 33;      // ~30 fps target
  
  // Camera / projection. Horizontal: 1 map cell = 1 unit. Vertical: heights 0..255, 2 per cell.
- const float TAN_HALF_FOV = 0.75f;              // horizontal half field of view (about 74 deg total)
+-// The lens: a wide 74 deg. (A narrower 53 deg lens made the world look bigger and roof lines flatter,
+-// but the flight felt jerkier and the plane drifted out of the bottom of the frame.)
+ const float TAN_HALF_FOV = 0.75f;              // horizontal half field of view
+-const int32_t TAN_HALF_FOV_Q8 = (int32_t)(TAN_HALF_FOV * 256);   // the same, for the integer renderer
 -const float KX = 32.0f / TAN_HALF_FOV;         // pixels per cell at distance 1
+-// The plane, its camera, its speed and its aerobatics are scaled by this (1 = as designed).
++const int32_t TAN_HALF_FOV_Q8 = (int32_t)(TAN_HALF_FOV * 256);   // fixed-point renderer FOV
++float KX = 32.0f / TAN_HALF_FOV;                // updated for host framebuffer width
+ const float PLANE_SCALE = 1.0f;
+ const int32_t SHADOW_INV_PS = (int32_t)(256 / PLANE_SCALE);
 -const float KY = KX / 2;                       // pixels per height unit at distance 1
 -const int   HORIZON_Y = 20;                    // screen row of the horizon (camera looks slightly down)
-+float KX = 32.0f / TAN_HALF_FOV;               // pixels per cell at distance 1 (set with W)
-+float KY = 16.0f / TAN_HALF_FOV;               // pixels per height unit at distance 1
-+int   HORIZON_Y = 20;                          // screen row of the horizon (camera looks slightly down)
++float KY = 16.0f / TAN_HALF_FOV;
++int HORIZON_Y = 20;
  const float ZFAR = 100;                        // view distance in cells
  const float FOG_START = 0.45f;                 // fraction of ZFAR where the haze begins
- const float CAM_ROLL_SHARE = 0.4f;             // how much of the bank the camera follows
-@@ -64,9 +45,8 @@ const uint32_t CITY_SEARCH_FRAMES = 1800;      // look for a city to fly to abou
+ const float CAM_ROLL_SHARE = 0.2f;             // how much of the bank the camera follows (more made towers lean)
+@@ -70,12 +48,9 @@ const uint32_t CITY_SEARCH_FRAMES = 1800;      // look for a city to fly to abou
  
  // Selection screen
  const int SHOW_FRAMES = 105;                   // each plane is shown for 3.5 s
+-const bool DISPLAY_TUNE = false;                // tune the OLED's drive settings (see PANEL_STANDARD)
+-const bool DEBUG_START_AT_PORT = false;         // debug: start out at sea flying at a port
+-const bool MAP_VIEW = false;                    // debug: show the map from above instead of the flight
 -const bool CAPTURE_FRAMES = false;              // true: also send every frame over USB, for recording
 -                                               // videos with tools/capture.ps1 (see README)
 -const int FORCE_PLANE = -1;                  // -1 = choose on the selection screen; 0..2 = always that plane
-+const bool CAPTURE_FRAMES = false;
++const bool DEBUG_START_AT_PORT = false;
++const bool MAP_VIEW = false;
 +const int FORCE_PLANE = 0;                   // skip OLED selection UI on the T-Deck
  
  // Day and night
  const float DAY_SECONDS = 300;                 // one full day; nights pass twice as fast
-@@ -125,72 +105,95 @@ void drawText(int x, int y, const char *s, uint16_t c) {
+@@ -134,131 +109,95 @@ void drawText(int x, int y, const char *s, uint16_t c) {
  }
  int textWidth(const char *s) { return strlen(s) * 6 - 1; }
  
@@ -152,6 +163,65 @@ index c565f16..65fbefe 100644
 -  t.user = (void *)(intptr_t)dc;
 -  if (n <= 4) { t.flags = SPI_TRANS_USE_TXDATA; memcpy(t.tx_data, d, n); } else t.tx_buffer = d;
 -  spi_device_polling_transmit(oledDev, &t);
+-}
+-
+-// ---- display panel profiles ----
+-// The SSD1357's drive settings decide how evenly it shows dark shades; some panels show faint
+-// horizontal bands in dim areas (night scenes) with the library's defaults. PANEL picks the
+-// profile for the panel in use: PANEL_STANDARD is the library's own settings (start there with a
+-// different panel), PANEL_ORIGINAL is tuned for the 0.6" panel this project was built on. To tune
+-// a panel, set DISPLAY_TUNE (near the top): the game runs at night with the current test set
+-// shown top-left, BOOT steps through TUNE_SET, and the details go to the serial monitor.
+-//                                            name        clk  rst pre pre2 preV vcomh  ccA   ccB   ccC  mstr lut
+-const DisplayProfile PANEL_STANDARD       = { "standard", 0xB0, 2,  3,  8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 };
+-const DisplayProfile PANEL_ORIGINAL       = { "original", 0xB0, 2,  3,  8,  0x08, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 };   // tuned 2026-12-04: lower pre-charge voltage, deep blacks, no night banding
+-const DisplayProfile *PANEL = &PANEL_ORIGINAL;
+-
+-// Test sets for DISPLAY_TUNE: the library's settings, then one change at a time
+-const DisplayProfile TUNE_SET[] = {
+-  { "P0 standard",          0xB0, 2,  3,  8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P1 longer precharge",  0xB0, 5,  8,  8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P2 longest precharge", 0xB0, 8,  15, 8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P3 long 2nd precharge",0xB0, 2,  3,  15, 0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P4 low precharge V",   0xB0, 2,  3,  8,  0x08, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P5 high precharge V",  0xB0, 2,  3,  8,  0x1F, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P6 low VCOMH",         0xB0, 2,  3,  8,  0x17, 0x00, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P7 high VCOMH",        0xB0, 2,  3,  8,  0x17, 0x07, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P8 lifted dark greys", 0xB0, 2,  3,  8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 6 },
+-  { "P9 faster clock",      0xF1, 2,  3,  8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  { "P10 slower clock",     0x50, 2,  3,  8,  0x17, 0x05, 0x88, 0x32, 0x88, 0x0F, 0 },
+-  // then try a second round around the winners, e.g. for the original panel P4's voltage won and
+-  // 0x04 / 0x00 were just darker; 0x08 with the faster clock looked a little green
+-};
+-const int TUNE_N = sizeof(TUNE_SET) / sizeof(TUNE_SET[0]);
+-int tuneIdx = 0;
+-
+-static const uint8_t LIB_MLUT[63] = {   // the library's grey-level table
+-  0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11,
+-  0x12, 0x13, 0x15, 0x17, 0x19, 0x1B, 0x1D, 0x1F, 0x21, 0x23, 0x25, 0x27, 0x2A, 0x2D, 0x30, 0x33,
+-  0x36, 0x39, 0x3C, 0x3F, 0x42, 0x45, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x60, 0x64, 0x68, 0x6C,
+-  0x70, 0x74, 0x78, 0x7D, 0x82, 0x87, 0x8C, 0x91, 0x96, 0x9B, 0xA0, 0xA5, 0xAA, 0xAF, 0xB4 };
+-uint8_t lutBuf[63];                      // (in RAM: sent by the DMA-capable SPI driver)
+-
+-static void oledCmd(uint8_t cmd, const uint8_t *data, int n) {
+-  oledSend(&cmd, 1, 0);
+-  if (n) oledSend(data, n, 1);
+-}
+-
+-// Send a panel profile to the display (between frames; waits for any frame still going out)
+-void applyDisplayProfile(const DisplayProfile &p) {
+-  if (!oledDev) return;
+-  if (dmaPending) { spi_transaction_t *r; spi_device_get_trans_result(oledDev, &r, portMAX_DELAY); dmaPending = false; }
+-  uint8_t b[3];
+-  b[0] = p.clk; oledCmd(0xB3, b, 1);
+-  b[0] = (uint8_t)(((p.precharge & 15) << 4) | (p.reset & 15)); oledCmd(0xB1, b, 1);
+-  b[0] = p.pre2; oledCmd(0xB6, b, 1);
+-  b[0] = p.preV; oledCmd(0xBB, b, 1);
+-  b[0] = p.vcomh; oledCmd(0xBE, b, 1);
+-  b[0] = p.ccA; b[1] = p.ccB; b[2] = p.ccC; oledCmd(0xC1, b, 3);
+-  b[0] = p.master; oledCmd(0xC7, b, 1);
+-  for (int i = 0; i < 63; i++) lutBuf[i] = p.lutMin ? (uint8_t)max((int)LIB_MLUT[i], p.lutMin + i) : LIB_MLUT[i];
+-  oledCmd(0xB8, lutBuf, 63);
 -}
 -
 -void blit() {
@@ -199,6 +269,8 @@ index c565f16..65fbefe 100644
 +static inline int flatGround(int x, int y, const TerrainInfo &t, const Octaves &o);
 +bool settleGround(int &h, TerrainInfo &t, int flat, int d2, int R, int edge, int limit);
 +bool applyCity(int x, int y, int &h, TerrainInfo &t, const Octaves &o);
++const HwBlock &hwBlock(int bx, int by);
++int naturalRaw(int x, int y);
 +void applyVillage(int x, int y, int &h, TerrainInfo &t, const Octaves &o);
 +void applyTown(int x, int y, int &h, TerrainInfo &t, const Octaves &o);
 +void gradeRoad(int x, int y, int &h, TerrainInfo &t, const Octaves &o);
@@ -267,12 +339,10 @@ index c565f16..65fbefe 100644
 +bool voxelHostBegin(int w, int h);
 +void voxelHostEnd(void);
 +bool voxelHostTick(void);
-+
-+
  
  // ---------- materials ----------
  // Daylight colour of each material. Some also glow at night (town lights).
-@@ -727,8 +730,9 @@ uint8_t materialFor(int h, int slope, const TerrainInfo &t) {
+@@ -1007,8 +946,9 @@ uint8_t materialFor(int h, int slope, const TerrainInfo &t) {
  // A 256x256 ring buffer: world cell (x, y) lives at [y & 255][x & 255]. The window
  // [mapOX, mapOX+256) x [mapOY, mapOY+256) follows a point ahead of the camera; as it moves,
  // the rows/columns falling off the back are regenerated as new ground in front.
@@ -284,7 +354,49 @@ index c565f16..65fbefe 100644
  int mapOX, mapOY;
  
  // Light comes from the north-west, so each cell needs the height of (x-1, y-1). When that
-@@ -1219,7 +1223,10 @@ void updateFlight() {
+@@ -1044,7 +984,7 @@ static inline bool inMap(int x, int y) { return x >= mapOX && x < mapOX + MAP_N
+ // ---------- day and night ----------
+ // timeOfDay 0..1 (0 = midnight, 0.5 = noon). The sun's height drives everything: sky colours,
+ // the haze that distant ground fades into, how lit the ground is, and when town lights come on.
+-float timeOfDay = DISPLAY_TUNE ? 0.93f : START_TIME;   // (display tuning: always night)
++float timeOfDay = START_TIME;
+ int dayCount = 0;               // days flown so far
+ float moonPhase = 0.5f, moonPhase0 = 0;   // moon phase now (0 new .. 0.5 full .. 1) and at boot
+ float sunE = 0;                 // sun elevation, -1..1
+@@ -1057,7 +997,7 @@ uint8_t skyGrad[SKY_STEPS][3];  // sky colour (8-bit RGB) by quarter rows above
+ int planeShade = 256;           // light on the plane
+ 
+ void updateDayLight() {
+-  float rate = DISPLAY_TUNE ? 0 : 1.0f / (DAY_SECONDS * 1000.0f / FRAME_MS);   // (tuning: stay at night)
++  float rate = 1.0f / (DAY_SECONDS * 1000.0f / FRAME_MS);
+   if (sunE < -0.15f) rate *= 2;                          // short nights
+   timeOfDay += rate;
+   if (timeOfDay >= 1) { timeOfDay -= 1; dayCount++; }
+@@ -1235,18 +1175,18 @@ const Prim JET_P[] = {
+ 
+ #define NPTS(a) (uint8_t)(sizeof(a) / sizeof(a[0]))
+ // Speed, cruising height and camera are scaled with the plane (PS), so the world looks bigger
+-#define PS PLANE_SCALE
++#define VOXEL_PLANE_SCALE PLANE_SCALE
+ const PlaneDef PLANES[3] = {
+   //  name    model                         prims                 cols     tipL tipR strobe
+   //  speed  maxTurn bank/turn maxBank clrMid clrMin camBack camUp  spd agi alt
+   { "CUB",   CUB_V,   NPTS(CUB_V),   CUB_P,   NPTS(CUB_P),   CUB_C,   33, 34, 19,
+-    0.45f * PS, 0.020f, 30, 0.6f,  24, 10, 14 * PS, 12 * PS,  2, 3, 2, TRICK_NONE },
++    0.45f * VOXEL_PLANE_SCALE, 0.020f, 30, 0.6f,  24, 10, 14 * VOXEL_PLANE_SCALE, 12 * VOXEL_PLANE_SCALE,  2, 3, 2, TRICK_NONE },
+   { "RACER", RACER_V, NPTS(RACER_V), RACER_P, NPTS(RACER_P), RACER_C, 27, 28, 21,
+-    0.62f * PS, 0.030f, 42, 0.95f, 16,  8, 14 * PS, 10 * PS,  4, 5, 1, TRICK_LOOP },
++    0.62f * VOXEL_PLANE_SCALE, 0.030f, 42, 0.95f, 16,  8, 14 * VOXEL_PLANE_SCALE, 10 * VOXEL_PLANE_SCALE,  4, 5, 1, TRICK_LOOP },
+   { "JET",   JET_V,   NPTS(JET_V),   JET_P,   NPTS(JET_P),   JET_C,   31, 32, 25,
+-    0.75f * PS, 0.014f, 38, 0.5f,  50, 26, 17 * PS, 15 * PS,  5, 2, 5, TRICK_ROLL },
++    0.75f * VOXEL_PLANE_SCALE, 0.014f, 38, 0.5f,  50, 26, 17 * VOXEL_PLANE_SCALE, 15 * VOXEL_PLANE_SCALE,  5, 2, 5, TRICK_ROLL },
+ };
+-#undef PS
++#undef VOXEL_PLANE_SCALE
+ const PlaneDef *PL = &PLANES[0];
+ 
+ // ---------- autopilot ----------
+@@ -1507,7 +1447,10 @@ void updateFlight() {
    }
    balloonSteer(wantTurn);                                 // a balloon flyby takes over the steering
    if (trickState != TS_IDLE) wantTurn = 0;               // fly straight for aerobatics
@@ -296,7 +408,7 @@ index c565f16..65fbefe 100644
    turnRate = clampf(turnRate, -PL->maxTurn, PL->maxTurn);
    heading -= turnRate;                                     // positive turnRate = turning right
    bank += (clampf(turnRate * PL->bankPerTurn, -PL->maxBank, PL->maxBank) - bank) * 0.06f;
-@@ -1256,8 +1263,9 @@ bool project(int32_t wx, int32_t wy, float h, float &sx, float &sy, float &zc) {
+@@ -1544,8 +1487,9 @@ bool project(int32_t wx, int32_t wy, float h, float &sx, float &sy, float &zc) {
    zc = rx * camFX + ry * camFY;
    if (zc < 1.0f) return false;
    float xc = rx * camRX + ry * camRY;
@@ -308,7 +420,7 @@ index c565f16..65fbefe 100644
    return true;
  }
  
-@@ -1268,8 +1276,8 @@ bool project(int32_t wx, int32_t wy, float h, float &sx, float &sy, float &zc) {
+@@ -1556,8 +1500,8 @@ bool project(int32_t wx, int32_t wy, float h, float &sx, float &sy, float &zc) {
  const int NUM_STARS = 90;
  float starAz[NUM_STARS];
  uint8_t starEl[NUM_STARS], starTw[NUM_STARS], starHue[NUM_STARS];
@@ -319,7 +431,7 @@ index c565f16..65fbefe 100644
  
  static inline void skyPx(int x, int y, uint16_t c) {
    if ((unsigned)x < W && y >= 0 && y < ybuf[x]) fb[y * W + x] = c;
-@@ -1278,8 +1286,9 @@ static inline void skyPx(int x, int y, uint16_t c) {
+@@ -1566,8 +1510,9 @@ static inline void skyPx(int x, int y, uint16_t c) {
  bool skyPos(float az, float elPx, float &sx, float &sy) {
    float d = wrapPi(az - camA);
    if (fabsf(d) > 1.0f) return false;
@@ -331,7 +443,7 @@ index c565f16..65fbefe 100644
    return true;
  }
  
-@@ -1457,14 +1466,15 @@ void drawCloudLayer() {
+@@ -1745,14 +1690,15 @@ void drawCloudLayer() {
    int sideX[3] = { dl.cloud[0], dl.cloud[1], dl.cloud[2] };
    int sideY[3] = { dl.cloud[0] * 7 / 8, dl.cloud[1] * 7 / 8, dl.cloud[2] * 9 / 10 };
    int opacity = 170 + dl.day * 70 / 256;
@@ -350,7 +462,7 @@ index c565f16..65fbefe 100644
    for (int s = 0; s < cloudSteps; s++) {
      float z = cloudZ[s];
      int32_t inv = cloudInv[s];
-@@ -1477,7 +1487,7 @@ void drawCloudLayer() {
+@@ -1765,7 +1711,7 @@ void drawCloudLayer() {
      float lw = z * TAN_HALF_FOV;
      int32_t ox = camX + (int32_t)(camFX * z * 256) + drift, oy = camY + (int32_t)(camFY * z * 256);
      int32_t hx = (int32_t)(camRX * lw * 256), hy = (int32_t)(camRY * lw * 256);
@@ -359,7 +471,7 @@ index c565f16..65fbefe 100644
      int32_t X = ox - hx + dX / 2, Y = oy - hy + dY / 2;
      for (int i = 0; i < W; i++, X += dX, Y += dY) {
        if (done[i]) continue;
-@@ -1527,6 +1537,8 @@ const int SMOOTH_DIST = 45;   // smooth heights / shading / material edges out t
+@@ -1816,6 +1762,8 @@ const int SMOOTH_DIST = 45;   // smooth heights / shading / material edges out t
  void buildRenderTables() {
    float z = 2.0f;
    numSteps = 0;
@@ -368,8 +480,8 @@ index c565f16..65fbefe 100644
    while (z < ZFAR && numSteps < MAX_STEPS) {
      zTab[numSteps] = (int32_t)(z * 256);
      invTab[numSteps] = (int32_t)(KY * 256 / z);
-@@ -1534,7 +1546,7 @@ void buildRenderTables() {
-     fogTab[numSteps] = (uint8_t)clampi((int)((1 - t) / (1 - FOG_START) * 15 + 0.5f), 0, 15);
+@@ -1824,7 +1772,7 @@ void buildRenderTables() {
+     fogQ[numSteps] = (uint8_t)clampi((int)((1 - t) / (1 - FOG_START) * 15 * 16), 0, 240);
      zbTab[numSteps] = (uint8_t)min(254, (int)(z * 2));
      numSteps++;
 -    z += 0.12f + z * 0.02f;
@@ -377,7 +489,7 @@ index c565f16..65fbefe 100644
    }
  }
  
-@@ -1559,11 +1571,12 @@ static inline bool inShadow(int32_t X, int32_t Y) {
+@@ -1850,11 +1798,12 @@ static inline bool inShadow(int32_t X, int32_t Y) {
  }
  
  void renderTerrain() {
@@ -392,7 +504,7 @@ index c565f16..65fbefe 100644
    int32_t fX = (int32_t)(camFX * 16384), fY = (int32_t)(camFY * 16384);
    int32_t rX = (int32_t)(camRX * 16384), rY = (int32_t)(camRY * 16384);
    int32_t cX = (camX & 0xFFFF) << 8, cY = (camY & 0xFFFF) << 8;   // 16.16, wrapped to the map
-@@ -1572,6 +1585,7 @@ void renderTerrain() {
+@@ -1863,6 +1812,7 @@ void renderTerrain() {
    bool beacon = (tick % 40) < 16;
    int done = 0;
    int steps = min(numSteps, revealSteps);
@@ -400,8 +512,8 @@ index c565f16..65fbefe 100644
  
    for (int s = 0; s < steps && done < W; s++) {
      int32_t z = zTab[s], inv = invTab[s];
-@@ -1583,7 +1597,7 @@ void renderTerrain() {
-     int32_t lw = (z * 3) >> 2;                      // half width = z * TAN_HALF_FOV
+@@ -1877,7 +1827,7 @@ void renderTerrain() {
+     int32_t lw = (z * TAN_HALF_FOV_Q8) >> 8;        // half width = z * TAN_HALF_FOV
      int32_t hx = (rX * lw) >> 6, hy = (rY * lw) >> 6;
      int32_t X = ox - hx, Y = oy - hy;
 -    int32_t dX = hx >> 5, dY = hy >> 5;             // full width / 64 columns
@@ -409,7 +521,7 @@ index c565f16..65fbefe 100644
      X += dX >> 1; Y += dY >> 1;                     // sample at column centres
      for (int i = 0; i < W; i++, X += dX, Y += dY) {
        int yb = ybuf[i];
-@@ -2184,8 +2198,8 @@ void planePoint(float f, float r, float u, int32_t &wx, int32_t &wy, float &wh)
+@@ -2713,8 +2663,8 @@ void planePoint(float f, float r, float u, int32_t &wx, int32_t &wy, float &wh)
  // within SS_BIAS of (stripes, panels and canopies sit on the surfaces they're painted on).
  const int SS_N = 96;
  const uint16_t SS_EMPTY = 0xFFFF, SS_BIAS = 80;   // depth in 1/256 cell
@@ -420,22 +532,41 @@ index c565f16..65fbefe 100644
  int ssOX, ssOY;                              // screen position of the buffer's top-left
  bool ssStipple = false;                      // only every other sample, both ways (see-through)
  
-@@ -2431,7 +2445,7 @@ void setupShadow() {
+@@ -2964,24 +2914,8 @@ void setupShadow() {
  // Each plane spins on a turntable under a soft spotlight with its name and three stat bars
  // (speed, agility, cruising height). Press BOOT to fly the one on screen; after all three have
  // been shown, one is picked at random.
 -bool buttonPressed() { return digitalRead(PIN_BTN) == LOW; }
 +bool buttonPressed() { return s_btn; }
  
+-// DISPLAY_TUNE: BOOT steps to the next test set; its label is drawn top-left on a dark patch
+-void tuneStep() {
+-  static bool was = false;
+-  bool now = buttonPressed();
+-  if (now && !was) {
+-    tuneIdx = (tuneIdx + 1) % TUNE_N;
+-    applyDisplayProfile(TUNE_SET[tuneIdx]);
+-    const DisplayProfile &p = TUNE_SET[tuneIdx];
+-    Serial.printf(">> display test set %s: clk %02X reset %d precharge %d pre2 %d preV %02X vcomh %02X cc %02X/%02X/%02X master %d lutMin %d\n",
+-                  p.name, p.clk, p.reset, p.precharge, p.pre2, p.preV, p.vcomh, p.ccA, p.ccB, p.ccC, p.master, p.lutMin);
+-  }
+-  was = now;
+-  char lab[5]; snprintf(lab, sizeof(lab), "P%d", tuneIdx);
+-  for (int y = 0; y < 9; y++) for (int x = 0; x < 6 * (int)strlen(lab) + 1; x++) fb[y * W + x] = 0;
+-  drawText(1, 1, lab, rgb(255, 255, 255));
+-}
+ 
  void drawStatBar(int y, const char *label, int value, uint16_t col) {
    drawText(8, y, label, rgb(150, 150, 160));
-@@ -2448,11 +2462,11 @@ void showcaseFrame(int idx, int f, bool chosen) {
+@@ -2998,12 +2932,12 @@ void showcaseFrame(int idx, int f, bool chosen) {
    bank = 0.12f * sinf(f * 0.07f);
    climb = 0;
    planeBasis();
 -  memset(fb, 0, sizeof(fb));
 +  memset(fb, 0, (size_t)W * (size_t)H * sizeof(uint16_t));
    for (int i = 0; i < W; i++) ybuf[i] = H;
+-  memset(zb, 255, sizeof(zb));                           // nothing in front of the plane here
++  memset(zb, 255, (size_t)W * (size_t)H);                 // nothing in front of the plane here
    // spotlight on the floor
    int spot[3] = { 55, 65, 85 };
 -  skyBlob(32 * 16, 35 * 16, 28 * 16, 5 * 16, spot, spot, 200);
@@ -443,7 +574,7 @@ index c565f16..65fbefe 100644
    drawPlane();
    const uint8_t *nc = PL->cols[0];
    uint16_t nameCol = rgb(max(nc[0], (uint8_t)120), max(nc[1], (uint8_t)120), max(nc[2], (uint8_t)120));
-@@ -2468,43 +2482,18 @@ void showcaseFrame(int idx, int f, bool chosen) {
+@@ -3019,43 +2953,18 @@ void showcaseFrame(int idx, int f, bool chosen) {
  }
  
  int runSelection() {
@@ -454,7 +585,7 @@ index c565f16..65fbefe 100644
 -  camA = 0; shear = 0;
 -  camFX = 1; camFY = 0; camRX = 0; camRY = -1;
 -  camX = planeX - (int32_t)(7.5f * 256); camY = planeY;   // close up, so the planes fill the screen
--  camH = planeAlt + 3.5f;
+-  camH = planeAlt + 3.5f * PLANE_SCALE;                 // (keeps the plane where it was on screen)
 -  dl.glow = 0;
 -  planeShade = 256;
 -
@@ -493,7 +624,7 @@ index c565f16..65fbefe 100644
    for (int i = 0; i < 256; i++) sin8[i] = 128 + 127.0f * sinf(i * 6.2831853f / 256.0f);
    for (int i = 0; i < 32; i++) { float f = i / 32.0f; smooth32[i] = (uint8_t)min(255.0f, 256 * f * f * (3 - 2 * f)); }
    buildMatLit();
-@@ -2570,97 +2559,103 @@ void generateWorld() {
+@@ -3141,71 +3050,101 @@ void generateWorld() {
    for (int f = 0; f < 16; f++) buildFogLevel(f);
  }
  
@@ -505,6 +636,8 @@ index c565f16..65fbefe 100644
 -  oled.begin(PIN_DC, PIN_RES, PIN_CS, SPI, SPI_HZ);
 -  oled.setRemapColorDepth(false, true, false, true, true, SSD1357_COLOR_MODE_65k);  // fixes red/blue swap
 -  dmaInit();                                   // from here on, frames go out by DMA
+-  applyDisplayProfile(DISPLAY_TUNE ? TUNE_SET[0] : *PANEL);
+-  Serial.printf("Display profile: %s\n", DISPLAY_TUNE ? TUNE_SET[0].name : PANEL->name);
 -  memset(fb, 0, sizeof(fb));
 -  blit();
 -  Serial.println("\nVoxel Flight");
@@ -556,8 +689,9 @@ index c565f16..65fbefe 100644
    buildTables();
 -  memset(ssZ, 0xFF, sizeof(ssZ));              // plane drawing buffer starts empty
 -  Serial.printf("%d distance steps, view %d cells\n", numSteps, (int)ZFAR);
+-  int pick = DISPLAY_TUNE ? 0 : runSelection();
 +  memset(ssZ, 0xFF, (size_t)SS_N * (size_t)SS_N * sizeof(*ssZ));
-   int pick = runSelection();
++  int pick = runSelection();
    if (FORCE_PLANE >= 0) pick = FORCE_PLANE;
    PL = &PLANES[pick];
    tick = 0;
@@ -612,6 +746,7 @@ index c565f16..65fbefe 100644
    streamMap(tox, toy, lag > 26 ? GEN_LINES_PER_FRAME : 1);
    scanBridges();
    updateBalloon();
+   updateBoats();
 -  uint32_t t2 = micros();
  
    shear = -tanf(camRoll);
@@ -624,10 +759,16 @@ index c565f16..65fbefe 100644
 -  uint32_t tB = micros();
    drawSky();
 -  uint32_t tC = micros();
-   drawBridges();
-   drawBalloon();
+-  if (revealSteps >= numSteps) {                // 3D objects wait until the terrain has faded in
++  if (revealSteps >= numSteps) {
+     drawBridges();
+     drawPorts();
+     drawBoats();
+@@ -3214,33 +3153,6 @@ void loop() {
    drawTrails();
    drawPlane();
+   if (MAP_VIEW) drawMapView();
+-  if (DISPLAY_TUNE) tuneStep();
 -  uint32_t t3 = micros();
 -  sumTer += tB - tA; sumSky += tC - tB; sumObj += t3 - tC;
    blit();

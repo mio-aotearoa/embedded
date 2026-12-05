@@ -13,7 +13,8 @@ tree.
 git clone --recurse-submodules <this-repo> && cd <this-repo>
 ./scripts/patches.sh apply
 ./scripts/patches.sh status
-./scripts/patches.sh rebase wadamesh tak-beta_109.5  # the pinned tag; bump the pin after
+git -C third_party/wadamesh fetch origin
+./scripts/patches.sh rebase wadamesh origin/main  # configured project upstream
 ```
 
 Details: [`docs/architecture.md`](docs/architecture.md),
