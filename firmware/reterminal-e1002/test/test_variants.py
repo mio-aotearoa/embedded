@@ -187,6 +187,7 @@ enum auth_result_t {AUTH_OK, AUTH_DENIED, AUTH_LOCKED_OUT};
 auth_result_t result=AUTH_OK;
 bool active=false, handled=false;
 const char *status=nullptr;
+bool refuse_foreign_request(httpd_req_t*) {return false;}
 auth_result_t http_auth_check(httpd_req_t*, int64_t*) {return result;}
 bool airdrop_bridge_is_active() {return active;}
 void httpd_resp_set_status(httpd_req_t*, const char *s) {status=s;}
